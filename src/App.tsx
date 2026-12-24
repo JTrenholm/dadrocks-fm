@@ -114,6 +114,7 @@ export default function App() {
   const transitionTimerRef = useRef<number | null>(null);
   const isModalReplayRef = useRef<boolean>(false);
   const activeReplyIdRef = useRef<string | null>(null);
+  const lastSilentSyncRef = useRef<number>(0);
 
   const [themeId, setThemeId] = useState<ThemeId>(() => loadSavedTheme());
 
@@ -167,7 +168,6 @@ export default function App() {
 
   const activeDrop = queue[queueIndex] ?? null;
 
-  // Apply active theme preset to <html> and mobile browser status bar color
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeId);
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -188,6 +188,7 @@ export default function App() {
   const playbackPhaseRef = useRef(playbackPhase);
   const playbackModeRef = useRef(playbackMode);
   const isPlayingRef = useRef(isPlaying);
+  const isDropModalOpenRef = useRef(isDropModalOpen);
   const membersRef = useRef(members);
 
   queueRef.current = queue;
@@ -196,6 +197,7 @@ export default function App() {
   playbackPhaseRef.current = playbackPhase;
   playbackModeRef.current = playbackMode;
   isPlayingRef.current = isPlaying;
+  isDropModalOpenRef.current = isDropModalOpen;
   membersRef.current = members;
   activeReplyIdRef.current = activeReplyId;
 
@@ -219,6 +221,7 @@ export default function App() {
         fetchActiveAndVaultedDrops(client),
         fetchStationRequest(client).catch(() => null),
       ]);
+      lastSilentSyncRef.current = Date.now();
       setDrops(liveDrops);
       setStationRequest(liveRequest);
       saveStationRequest(liveRequest);
@@ -227,6 +230,85 @@ export default function App() {
     } finally {
       setIsLoadingFeed(false);
     }
+  }, []);
+
+  const refreshStationDataSilently = useCallback(async (client: SupabaseClient, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastSilentSyncRef.current < 3000) return;
+    lastSilentSyncRef.current = now;
+    try {
+      const [liveDrops, liveRequest] = await Promise.all([
+        fetchActiveAndVaultedDrops(client),
+        fetchStationRequest(client).catch(() => null),
+      ]);
+      setDrops(liveDrops);
+      setStationRequest(liveRequest);
+      saveStationRequest(liveRequest);
+    } catch {
+      // Background refresh failures should stay silent
+    }
+  }, []);
+
+  // Fast live sync across phones: refresh on app reopen/focus/online + every 15s while visible
+  useEffect(() => {
+    if (!supabaseClient) return;
+
+    const triggerSync = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStationDataSilently(supabaseClient);
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshStationDataSilently(supabaseClient);
+      }
+    }, 15000);
+
+    document.addEventListener('visibilitychange', triggerSync);
+    window.addEventListener('focus', triggerSync);
+    window.addEventListener('online', triggerSync);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', triggerSync);
+      window.removeEventListener('focus', triggerSync);
+      window.removeEventListener('online', triggerSync);
+    };
+  }, [supabaseClient, refreshStationDataSilently]);
+
+  // Fast PWA version updates: check for new deploy on reopen & reload cleanly when idle
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let reloaded = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    const onControllerChange = () => {
+      if (!hadController || reloaded) return;
+      if (isPlayingRef.current || isDropModalOpenRef.current) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    const checkForSwUpdate = () => {
+      if (document.visibilityState === 'visible') {
+        void navigator.serviceWorker
+          .getRegistration()
+          .then((reg) => reg?.update())
+          .catch(() => {});
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    document.addEventListener('visibilitychange', checkForSwUpdate);
+    window.addEventListener('focus', checkForSwUpdate);
+    checkForSwUpdate();
+
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      document.removeEventListener('visibilitychange', checkForSwUpdate);
+      window.removeEventListener('focus', checkForSwUpdate);
+    };
   }, []);
 
   const hydrateMemberFromRoster = useCallback(
@@ -1098,7 +1180,7 @@ export default function App() {
   // Gate 0: Mandatory Mobile PWA Install Gate
   if (isMobile && !isInstalled) {
     return (
-      <>
+      <div style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         {persistentAudioElement}
         <PWAInstallGate
           isIOS={isIOS}
@@ -1106,7 +1188,7 @@ export default function App() {
           isInAppBrowser={isInAppBrowser}
           onInstall={install}
         />
-      </>
+      </div>
     );
   }
 
@@ -1114,7 +1196,7 @@ export default function App() {
   const isUnlocked = Boolean(activePin && supabaseClient && members.length > 0);
   if (!isUnlocked) {
     return (
-      <>
+      <div style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         {persistentAudioElement}
         <PinLockScreen
           initialError={pinError}
@@ -1122,7 +1204,7 @@ export default function App() {
           onVerifyPin={(pin) => verifyPinAgainstSupabase(pin)}
         />
         <OfflineIndicator />
-      </>
+      </div>
     );
   }
 
@@ -1133,7 +1215,7 @@ export default function App() {
   if (!currentMember || !musicAppId || !currentMusicApp) {
     const canPromptPush = isPushSupported() && isPushConfigured() && pushPermission === 'default';
     return (
-      <>
+      <div style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         {persistentAudioElement}
         <OnboardingSetup
           members={members}
@@ -1142,7 +1224,7 @@ export default function App() {
           onComplete={handleCompleteOnboarding}
         />
         <OfflineIndicator />
-      </>
+      </div>
     );
   }
 
@@ -1170,7 +1252,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh pb-28">
+    <div
+      className="min-h-dvh"
+      style={{ paddingBottom: 'calc(7rem + env(safe-area-inset-bottom, 0px))' }}
+    >
       {persistentAudioElement}
 
       <StationHeader
@@ -1300,7 +1385,6 @@ export default function App() {
           onOpenExternalSong={pausePlayback}
         />
 
-        {/* Feed Selector (Subtle tinted tab — no glaring white bar) */}
         <section aria-label="Radio drop feed" className="pt-1">
           <div
             role="tablist"
@@ -1435,8 +1519,11 @@ export default function App() {
         </section>
       </main>
 
-      {/* Dark Machined Floating Drop a Track Button (Zero White Glare!) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 sm:justify-end sm:px-6">
+      {/* Safe-area aware floating Drop a Track button */}
+      <div
+        className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 sm:justify-end sm:px-6"
+        style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
+      >
         <button
           type="button"
           onClick={handleOpenDropModal}

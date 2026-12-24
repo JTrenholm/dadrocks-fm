@@ -40,38 +40,45 @@ export function StationHeader({
   }, [isPaletteOpen]);
 
   return (
-    <header className="relative z-20 border-b border-[var(--border-subtle)] bg-[var(--header-bg)]">
-      <div className="mx-auto flex h-15 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <header
+      className="relative z-30 border-b border-[var(--border-subtle)] bg-[var(--header-bg)]"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
+    >
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-15 sm:gap-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
             className="h-2.5 w-2.5 shrink-0 rounded-full animate-on-air-glow"
             style={{ backgroundColor: isPlaying ? 'var(--rec-dot)' : 'var(--accent)' }}
           />
-          <span className="font-display text-xl font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+          <span className="truncate font-display text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
             DadRocks.FM
           </span>
-          <span className="hidden font-mono text-[11px] font-medium tracking-wider text-[var(--accent-text)] sm:inline">
+          <span className="hidden font-mono text-[11px] font-medium tracking-wider text-[var(--accent-text)] md:inline">
             19.76 FM
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {/* Quick Style Picker Popover */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Compact Style Picker */}
           <div className="relative" ref={popoverRef}>
             <button
               type="button"
               onClick={() => setIsPaletteOpen((o) => !o)}
               aria-label="Choose receiver style theme"
               aria-expanded={isPaletteOpen}
-              className="hw-btn flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+              className="hw-btn flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)] sm:px-2.5"
             >
-              <Palette className="h-4 w-4 text-[var(--accent-text)]" />
+              <Palette className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
               <span className="hidden sm:inline">Style</span>
             </button>
 
             {isPaletteOpen && (
-              <div className="cassette-card absolute right-0 top-11 z-40 w-60 rounded-xl p-2.5 shadow-2xl">
+              <div className="cassette-card absolute right-0 top-11 z-50 w-56 max-w-[calc(100vw-24px)] rounded-xl p-2.5 shadow-2xl sm:w-60">
                 <p className="px-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Receiver Style
                 </p>
@@ -120,14 +127,15 @@ export function StationHeader({
             )}
           </div>
 
+          {/* Compact Listener Pill */}
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label={`Current listener ${currentMember.name} using ${currentApp.shortName}. Open settings`}
-            className="hw-btn flex min-h-[38px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] pl-1.5 pr-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
+            className="hw-btn flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] pl-1.5 pr-2.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)] sm:gap-2 sm:pr-3"
           >
             <span
-              className="flex h-6 w-6 items-center justify-center rounded-md font-mono text-[10px] font-bold"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-bold"
               style={
                 currentMember.isHost
                   ? { backgroundColor: 'var(--accent)', color: 'var(--btn-primary-fg)' }
@@ -136,20 +144,23 @@ export function StationHeader({
             >
               {currentMember.initials}
             </span>
-            <span className="max-w-[82px] truncate whitespace-nowrap">{currentMember.name}</span>
+            <span className="max-w-[66px] truncate whitespace-nowrap sm:max-w-[100px]">
+              {currentMember.name}
+            </span>
             <span
               title={alertsActive ? 'Drop alerts active' : 'Drop alerts off'}
-              className={alertsActive ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'}
+              className={`hidden sm:inline ${alertsActive ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'}`}
             >
               {alertsActive ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
             </span>
           </button>
 
+          {/* Settings Gear */}
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Station settings"
-            className="hw-btn flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+            className="hw-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
           >
             <Settings className="h-4 w-4" />
           </button>
