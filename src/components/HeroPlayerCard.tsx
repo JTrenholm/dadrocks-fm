@@ -1,10 +1,4 @@
-import {
-  ExternalLink,
-  Pause,
-  Play,
-  SkipForward,
-  Square,
-} from 'lucide-react';
+import { ExternalLink, Pause, Play, SkipForward, Square } from 'lucide-react';
 import { getMemberById } from '../data/roster';
 import type {
   FamilyMember,
@@ -53,11 +47,11 @@ function MinimalReel({ spinning }: { spinning: boolean }) {
     <svg
       viewBox="0 0 40 40"
       aria-hidden="true"
-      className={`h-9 w-9 shrink-0 text-[#DCD3C4] ${spinning ? 'animate-reel-spin' : 'opacity-75'}`}
+      className={`h-9 w-9 shrink-0 text-[var(--text-secondary)] ${spinning ? 'animate-reel-spin' : 'opacity-70'}`}
     >
-      <circle cx="20" cy="20" r="18" fill="#171411" stroke="rgba(239,232,220,0.18)" strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="11" fill="none" stroke="rgba(229,154,56,0.28)" strokeWidth="3.5" strokeDasharray="3 2" />
-      <circle cx="20" cy="20" r="5.5" fill="#0D0C0A" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="20" cy="20" r="18" fill="var(--surface-inset)" stroke="var(--border-strong)" strokeWidth="1.5" />
+      <circle cx="20" cy="20" r="11" fill="none" stroke="var(--accent-border)" strokeWidth="3.5" strokeDasharray="3 2" />
+      <circle cx="20" cy="20" r="5.5" fill="var(--surface)" stroke="currentColor" strokeWidth="1.4" />
       {[0, 120, 240].map((deg) => (
         <line
           key={deg}
@@ -128,20 +122,17 @@ export function HeroPlayerCard({
 
   return (
     <section aria-label="Stereo receiver" className="stereo-deck overflow-hidden rounded-2xl p-4 sm:p-6">
-      {/* Slim Illuminated 19.76 FM Tuner Strip */}
+      {/* Slim 19.76 FM Tuner Strip */}
       <div className="tuner-strip rounded-xl px-4 py-3">
         <div className="flex items-center justify-between font-mono text-[10.5px] tracking-wider uppercase">
-          <span className="flex items-center gap-2 text-[#B8AFA1]">
+          <span className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span
-              className={`h-2 w-2 rounded-full ${
-                isPlaying
-                  ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.85)]'
-                  : 'bg-amber-400/75'
-              }`}
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: isPlaying ? 'var(--rec-dot)' : 'var(--accent)' }}
             />
             {isPlaying ? 'ON AIR · STEREO' : '19.76 FM · STANDBY'}
           </span>
-          <span className="text-amber-300/90 tabular-nums">
+          <span className="font-semibold text-[var(--accent-text)] tabular-nums">
             {activeDrop
               ? `TRK ${String(queuePosition + 1).padStart(2, '0')}/${String(Math.max(1, queueLength)).padStart(2, '0')}`
               : unheardTotal > 0
@@ -150,27 +141,27 @@ export function HeroPlayerCard({
           </span>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between font-mono text-[11px] tabular-nums text-[#8F8679]">
+        <div className="mt-2.5 flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
           <span>88</span>
           <span>92</span>
           <span>96</span>
-          <span className="font-semibold text-amber-300">19.76</span>
+          <span className="font-semibold text-[var(--accent-text)]">19.76</span>
           <span>104</span>
           <span>108</span>
         </div>
 
-        <div className="dial-ticks relative mt-1 h-3 w-full border-y border-[#EFE8DC]/10">
+        <div className="dial-ticks relative mt-1 h-3 w-full border-y border-[var(--border-subtle)]">
           <div
             aria-hidden="true"
-            className="absolute -top-0.5 bottom-0 w-[2px] -translate-x-1/2 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)] transition-[left] duration-500 ease-out"
-            style={{ left: `${needleLeftPct}%` }}
+            className="absolute -top-0.5 bottom-0 w-[2px] -translate-x-1/2 transition-[left] duration-500 ease-out"
+            style={{ left: `${needleLeftPct}%`, backgroundColor: 'var(--needle)' }}
           />
         </div>
       </div>
 
-      {/* Main Deck Body: Cassette Readout + Clean Controls */}
+      {/* Main Deck Body */}
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-        {/* Left/Top: Recessed Cassette Bay */}
+        {/* Cassette Bay */}
         <div className="cassette-window flex flex-col justify-between rounded-xl p-4 sm:p-5 lg:col-span-7">
           <div className="flex items-center justify-between gap-3">
             <MinimalReel spinning={isSpinning} />
@@ -181,14 +172,12 @@ export function HeroPlayerCard({
                   {[0, 140, 260, 90].map((delayMs, idx) => (
                     <span
                       key={idx}
-                      className={`w-[2.5px] rounded-full bg-amber-400 ${
-                        isSpinning ? 'h-3 animate-vu-bar' : 'h-1 opacity-40'
-                      }`}
-                      style={{ animationDelay: `${delayMs}ms` }}
+                      className={`w-[2.5px] rounded-full ${isSpinning ? 'h-3 animate-vu-bar' : 'h-1 opacity-40'}`}
+                      style={{ backgroundColor: 'var(--accent)', animationDelay: `${delayMs}ms` }}
                     />
                   ))}
                 </div>
-                <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-text)]">
                   {activeDrop
                     ? playbackPhase === 'intro'
                       ? `DJ ${activeDjName}`
@@ -201,10 +190,10 @@ export function HeroPlayerCard({
                 </span>
               </div>
 
-              <h1 className="mt-1.5 truncate font-display text-xl font-semibold text-[#EFE8DC] sm:text-2xl">
+              <h1 className="mt-1.5 truncate font-display text-xl font-semibold text-[var(--text-primary)] sm:text-2xl">
                 {activeDrop ? activeDrop.title : 'Ready to Spin'}
               </h1>
-              <p className="truncate text-xs text-[#A99F91]">
+              <p className="truncate text-xs text-[var(--text-secondary)]">
                 {activeDrop
                   ? `${activeDrop.artist} · Dropped by ${activeDjName}`
                   : unheardPickedForYou > 0
@@ -217,45 +206,43 @@ export function HeroPlayerCard({
           </div>
 
           {activeDrop?.djIntroNote && (
-            <p className="mt-3 line-clamp-2 border-l-2 border-amber-400/50 pl-3 text-xs italic leading-relaxed text-[#D4CBBE]">
+            <p className="mt-3 line-clamp-2 border-l-2 border-[var(--accent-border)] pl-3 text-xs italic leading-relaxed text-[var(--text-secondary)]">
               &ldquo;{activeDrop.djIntroNote}&rdquo;
             </p>
           )}
 
-          {/* Tape Progress */}
           <div className="mt-4">
-            <div className="h-1 w-full overflow-hidden rounded-full bg-[#2A2520]">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-elevated)]">
               <div
-                className="h-full rounded-full bg-amber-400 transition-[width] duration-200"
-                style={{ width: `${activeDrop ? progressPct : 0}%` }}
+                className="h-full rounded-full transition-[width] duration-200"
+                style={{ width: `${activeDrop ? progressPct : 0}%`, backgroundColor: 'var(--accent)' }}
               />
             </div>
-            <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[#8C8376]">
+            <div className="mt-1.5 flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
               <span>{formatSeconds(elapsedSec)}</span>
               <span>{activeDrop ? formatSeconds(totalDurationSec) : '0:00'}</span>
             </div>
           </div>
         </div>
 
-        {/* Right/Bottom: Clean Tactile Transport Stack */}
+        {/* Transport Controls (Muted Accent Key — No Jarring White!) */}
         <div className="flex flex-col justify-between gap-2.5 lg:col-span-5">
-          {/* Primary Warm Bone-Cream TUNE IN Switch */}
           <button
             type="button"
             onClick={onTuneIn}
-            className="hw-btn flex min-h-[60px] w-full items-center justify-between gap-3 rounded-xl bg-[#EFE8DC] px-4 py-3 text-left text-[#161310] shadow-sm hover:bg-[#F7F2E8]"
+            className="hw-btn btn-accent flex min-h-[60px] w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left shadow-sm"
           >
             <div className="min-w-0">
               <span className="block font-mono text-base font-bold tracking-wider uppercase">
                 {isPlaying ? 'Pause Station' : 'Tune In'}
               </span>
-              <span className="mt-0.5 block text-xs font-medium text-[#52493E] tabular-nums">
+              <span className="mt-0.5 block text-xs font-medium opacity-80 tabular-nums">
                 {unheardTotal > 0
                   ? `${unheardTotal} unheard drop${unheardTotal === 1 ? '' : 's'} waiting`
                   : 'Weighted family shuffle'}
               </span>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#191613] text-amber-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-black/20">
               {isPlaying ? (
                 <Pause className="h-4 w-4 fill-current" />
               ) : (
@@ -264,22 +251,25 @@ export function HeroPlayerCard({
             </span>
           </button>
 
-          {/* Compact Transport Controls */}
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={onTogglePlayPause}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#EFE8DC]/12 bg-[#26221D] px-2 text-xs font-semibold text-[#EFE8DC] hover:border-amber-400/40"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
             >
-              {isPlaying ? <Pause className="h-3.5 w-3.5 text-amber-400" /> : <Play className="h-3.5 w-3.5 fill-current text-amber-400" />}
+              {isPlaying ? (
+                <Pause className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+              ) : (
+                <Play className="h-3.5 w-3.5 fill-current text-[var(--accent-text)]" />
+              )}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
             </button>
             <button
               type="button"
               onClick={onNextTrack}
               aria-label="Next track"
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#EFE8DC]/12 bg-[#26221D] px-2 text-xs font-semibold text-[#EFE8DC] hover:border-amber-400/40"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
             >
               <SkipForward className="h-3.5 w-3.5" />
               <span>Next</span>
@@ -288,18 +278,17 @@ export function HeroPlayerCard({
               type="button"
               onClick={onStop}
               aria-label="Stop"
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#EFE8DC]/12 bg-[#26221D] px-2 text-xs font-semibold text-[#B8AFA1] hover:border-[#EFE8DC]/25 hover:text-[#EFE8DC]"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <Square className="h-3 w-3 fill-current" />
               <span>Stop</span>
             </button>
           </div>
 
-          {/* Playback Mode Switch */}
           <div
             role="group"
             aria-label="Radio playback mode"
-            className="grid grid-cols-2 gap-1 rounded-lg border border-[#EFE8DC]/10 bg-[#12100E] p-1"
+            className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
           >
             <button
               type="button"
@@ -307,8 +296,8 @@ export function HeroPlayerCard({
               onClick={() => onChangePlaybackMode('full_radio')}
               className={`min-h-[36px] rounded-md px-2 text-xs font-semibold transition-colors ${
                 playbackMode === 'full_radio'
-                  ? 'bg-[#2C2721] text-amber-300'
-                  : 'text-[#968D80] hover:text-[#EFE8DC]'
+                  ? 'bg-[var(--surface-elevated)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               Full Radio
@@ -319,8 +308,8 @@ export function HeroPlayerCard({
               onClick={() => onChangePlaybackMode('intros_only')}
               className={`min-h-[36px] rounded-md px-2 text-xs font-semibold transition-colors ${
                 playbackMode === 'intros_only'
-                  ? 'bg-[#2C2721] text-amber-300'
-                  : 'text-[#968D80] hover:text-[#EFE8DC]'
+                  ? 'bg-[var(--surface-elevated)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               Intros Only
@@ -333,7 +322,7 @@ export function HeroPlayerCard({
               target="_blank"
               rel="noopener noreferrer"
               onClick={onOpenExternalSong}
-              className="hw-btn flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-amber-400/35 bg-amber-500/12 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+              className="hw-btn flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs font-semibold text-[var(--accent-text)] hover:brightness-110"
             >
               <span className="truncate">Open Full Song in {musicApp.shortName}</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" />
@@ -342,12 +331,12 @@ export function HeroPlayerCard({
         </div>
       </div>
 
-      {/* Clean, Legible Family Presets Strip (01–09) */}
-      <div className="mt-4 border-t border-[#EFE8DC]/10 pt-3.5">
-        <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-wider uppercase text-[#9A9184]">
+      {/* Legible Family Presets (01–09) */}
+      <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5">
+        <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-wider uppercase text-[var(--text-muted)]">
           <span>Family Presets</span>
-          <span className="flex items-center gap-1.5 text-amber-300/90">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+          <span className="flex items-center gap-1.5 text-[var(--accent-text)]">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
             Unheard
           </span>
         </div>
@@ -370,27 +359,28 @@ export function HeroPlayerCard({
                 }
                 className={`hw-btn flex min-h-[38px] flex-col items-start justify-between rounded-lg border px-2.5 py-1.5 text-left ${
                   isNowPlayingDj
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
                     : hasUnheard
-                      ? 'border-amber-400/45 bg-[#26211B] text-[#EFE8DC] hover:border-amber-400'
+                      ? 'border-[var(--accent-border)] bg-[var(--surface-elevated)] text-[var(--text-primary)]'
                       : latest
-                        ? 'border-[#EFE8DC]/14 bg-[#1E1A16] text-[#DCD3C4] hover:border-[#EFE8DC]/30'
-                        : 'border-[#EFE8DC]/8 bg-[#171411] text-[#8E8579] cursor-default'
+                        ? 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-muted)] cursor-default'
                 }`}
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="font-mono text-[9px] opacity-60">0{idx + 1}</span>
+                  <span className="font-mono text-[9px] opacity-65">0{idx + 1}</span>
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isNowPlayingDj
-                        ? 'bg-red-500'
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      backgroundColor: isNowPlayingDj
+                        ? 'var(--rec-dot)'
                         : hasUnheard
-                          ? 'bg-amber-400'
+                          ? 'var(--accent)'
                           : latest
-                            ? 'bg-[#EFE8DC]/35'
-                            : 'bg-[#EFE8DC]/12'
-                    }`}
+                            ? 'var(--border-strong)'
+                            : 'var(--border-subtle)',
+                    }}
                   />
                 </div>
                 <span className="w-full truncate text-xs font-semibold">{m.name}</span>

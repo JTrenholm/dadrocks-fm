@@ -1,5 +1,6 @@
 import type { MemberId, MusicAppId, PlaybackMode, StationRequest } from '../types/radio';
 import { isValidMusicAppId } from '../data/roster';
+import { DEFAULT_THEME_ID, isValidThemeId, type ThemeId } from '../data/themes';
 
 const KEYS = {
   PIN: 'dadrocks_pin',
@@ -10,6 +11,7 @@ const KEYS = {
   STATION_REQUEST: 'dadrocks_station_request',
   DISMISSED_IOS_TIP: 'dadrocks_dismissed_ios_tip',
   DECK_SFX: 'dadrocks_deck_sfx',
+  THEME_ID: 'dadrocks_theme_id',
 } as const;
 
 function safeGet(key: string): string | null {
@@ -109,4 +111,13 @@ export function loadDeckSfxEnabled(): boolean {
 
 export function saveDeckSfxEnabled(enabled: boolean): void {
   safeSet(KEYS.DECK_SFX, enabled ? '1' : '0');
+}
+
+export function loadSavedTheme(): ThemeId {
+  const raw = safeGet(KEYS.THEME_ID);
+  return isValidThemeId(raw) ? raw : DEFAULT_THEME_ID;
+}
+
+export function saveTheme(themeId: ThemeId): void {
+  safeSet(KEYS.THEME_ID, themeId);
 }

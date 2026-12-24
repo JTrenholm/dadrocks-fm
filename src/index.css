@@ -6,23 +6,259 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* === THEME 1: WALNUT (Default — subtle walnut wood backing + warm muted amber) === */
+:root,
+[data-theme="walnut"] {
+  color-scheme: dark;
+  --bg-page: #150f0a;
+  --bg-page-image:
+    radial-gradient(ellipse 85% 42% at 50% -10%, rgba(200, 137, 58, 0.14), transparent 64%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(96, 56, 26, 0.13) 0px,
+      rgba(96, 56, 26, 0.13) 2px,
+      rgba(22, 13, 7, 0.08) 2px,
+      rgba(22, 13, 7, 0.08) 8px,
+      transparent 8px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, #1d140d 0%, #150f0a 52%, #110c08 100%);
+  --header-bg: #18120d;
+  --deck-bg: linear-gradient(180deg, #221c17 0%, #191410 100%);
+  --deck-trim: #7f502c;
+  --well-bg: linear-gradient(180deg, #110d0a 0%, #17120e 100%);
+  --surface: #1e1914;
+  --surface-elevated: #28211b;
+  --surface-inset: #130f0c;
+  --border-subtle: rgba(232, 214, 188, 0.11);
+  --border-strong: rgba(232, 214, 188, 0.22);
+  --text-primary: #eae0cf;
+  --text-secondary: #b6aa98;
+  --text-muted: #8e8272;
+  --accent: #c8893a;
+  --accent-hover: #d69a4b;
+  --accent-text: #dfb06c;
+  --accent-soft: rgba(200, 137, 58, 0.16);
+  --accent-border: rgba(200, 137, 58, 0.42);
+  --btn-primary-fg: #18120c;
+  --dial-tick: rgba(234, 224, 207, 0.3);
+  --dial-tick-minor: rgba(234, 224, 207, 0.11);
+  --needle: #d94b3d;
+  --fab-bg: #26201a;
+  --fab-fg: #efe5d5;
+  --fab-border: rgba(200, 137, 58, 0.45);
+  --shadow-deck: 0 22px 46px -18px rgba(0, 0, 0, 0.88);
+  --rec-dot: #dc4437;
+}
+
+/* === THEME 2: MIDNIGHT (Slate vinyl, zero wood, steel blue accent) === */
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg-page: #10141a;
+  --bg-page-image:
+    radial-gradient(ellipse 80% 42% at 50% -12%, rgba(115, 152, 191, 0.14), transparent 64%),
+    linear-gradient(180deg, #131820 0%, #10141a 100%);
+  --header-bg: #11161d;
+  --deck-bg: linear-gradient(180deg, #1b212b 0%, #141921 100%);
+  --deck-trim: #4e6f93;
+  --well-bg: linear-gradient(180deg, #0d1016 0%, #12171e 100%);
+  --surface: #171c24;
+  --surface-elevated: #212834;
+  --surface-inset: #10141b;
+  --border-subtle: rgba(214, 225, 238, 0.11);
+  --border-strong: rgba(214, 225, 238, 0.22);
+  --text-primary: #e4ebf2;
+  --text-secondary: #a1aebc;
+  --text-muted: #768494;
+  --accent: #7398bf;
+  --accent-hover: #85a9ce;
+  --accent-text: #9bb9d8;
+  --accent-soft: rgba(115, 152, 191, 0.16);
+  --accent-border: rgba(115, 152, 191, 0.42);
+  --btn-primary-fg: #0e1319;
+  --dial-tick: rgba(214, 225, 238, 0.28);
+  --dial-tick-minor: rgba(214, 225, 238, 0.1);
+  --needle: #e05a4f;
+  --fab-bg: #1e2530;
+  --fab-fg: #e4ebf2;
+  --fab-border: rgba(115, 152, 191, 0.45);
+  --shadow-deck: 0 22px 46px -18px rgba(0, 0, 0, 0.85);
+  --rec-dot: #dc4a40;
+}
+
+/* === THEME 3: CEDAR & PINE (Subtle cedar wood warmth + muted sage) === */
+[data-theme="pine"] {
+  color-scheme: dark;
+  --bg-page: #111612;
+  --bg-page-image:
+    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(126, 160, 130, 0.13), transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(58, 76, 60, 0.11) 0px,
+      rgba(58, 76, 60, 0.11) 2px,
+      transparent 2px,
+      transparent 13px
+    ),
+    linear-gradient(180deg, #161c17 0%, #101511 100%);
+  --header-bg: #131814;
+  --deck-bg: linear-gradient(180deg, #1d241e 0%, #151b16 100%);
+  --deck-trim: #59725c;
+  --well-bg: linear-gradient(180deg, #0e120f 0%, #141915 100%);
+  --surface: #19201a;
+  --surface-elevated: #232c24;
+  --surface-inset: #111612;
+  --border-subtle: rgba(220, 232, 218, 0.11);
+  --border-strong: rgba(220, 232, 218, 0.22);
+  --text-primary: #e6ebe3;
+  --text-secondary: #a4b0a2;
+  --text-muted: #798778;
+  --accent: #7ea082;
+  --accent-hover: #90b194;
+  --accent-text: #a3c2a6;
+  --accent-soft: rgba(126, 160, 130, 0.16);
+  --accent-border: rgba(126, 160, 130, 0.42);
+  --btn-primary-fg: #101611;
+  --dial-tick: rgba(220, 232, 218, 0.28);
+  --dial-tick-minor: rgba(220, 232, 218, 0.1);
+  --needle: #d96b43;
+  --fab-bg: #202921;
+  --fab-fg: #e6ebe3;
+  --fab-border: rgba(126, 160, 130, 0.45);
+  --shadow-deck: 0 22px 46px -18px rgba(0, 0, 0, 0.85);
+  --rec-dot: #d95240;
+}
+
+/* === THEME 4: ROSEWOOD (Deep warm espresso-mahogany + terracotta) === */
+[data-theme="rosewood"] {
+  color-scheme: dark;
+  --bg-page: #150f10;
+  --bg-page-image:
+    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(192, 110, 99, 0.14), transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(94, 46, 50, 0.11) 0px,
+      rgba(94, 46, 50, 0.11) 2px,
+      transparent 2px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #1b1314 0%, #140e0f 100%);
+  --header-bg: #171011;
+  --deck-bg: linear-gradient(180deg, #241a1b 0%, #1a1213 100%);
+  --deck-trim: #864549;
+  --well-bg: linear-gradient(180deg, #120c0d 0%, #181112 100%);
+  --surface: #201617;
+  --surface-elevated: #2b1f20;
+  --surface-inset: #140e0f;
+  --border-subtle: rgba(238, 218, 214, 0.11);
+  --border-strong: rgba(238, 218, 214, 0.22);
+  --text-primary: #efe3e0;
+  --text-secondary: #b9a4a0;
+  --text-muted: #8e7874;
+  --accent: #c06e63;
+  --accent-hover: #cf7f74;
+  --accent-text: #d9958b;
+  --accent-soft: rgba(192, 110, 99, 0.16);
+  --accent-border: rgba(192, 110, 99, 0.44);
+  --btn-primary-fg: #1b100f;
+  --dial-tick: rgba(238, 218, 214, 0.28);
+  --dial-tick-minor: rgba(238, 218, 214, 0.11);
+  --needle: #e09f3e;
+  --fab-bg: #281c1d;
+  --fab-fg: #efe3e0;
+  --fab-border: rgba(192, 110, 99, 0.45);
+  --shadow-deck: 0 22px 46px -18px rgba(0, 0, 0, 0.88);
+  --rec-dot: #dc4437;
+}
+
+/* === THEME 5: DAYLIGHT (Soft matte oatmeal tabletop radio — cozy light mode) === */
+[data-theme="daylight"] {
+  color-scheme: light;
+  --bg-page: #e5dccd;
+  --bg-page-image:
+    radial-gradient(ellipse 85% 42% at 50% -10%, rgba(162, 85, 47, 0.08), transparent 62%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(130, 96, 62, 0.045) 0px,
+      rgba(130, 96, 62, 0.045) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, #ebe3d6 0%, #dfd5c4 100%);
+  --header-bg: #ede5d8;
+  --deck-bg: linear-gradient(180deg, #f4eee3 0%, #ebe2d3 100%);
+  --deck-trim: #8f5b35;
+  --well-bg: linear-gradient(180deg, #dcd1bf 0%, #e4dac9 100%);
+  --surface: #f2ece1;
+  --surface-elevated: #e6dccb;
+  --surface-inset: #ded3c1;
+  --border-subtle: rgba(58, 42, 26, 0.14);
+  --border-strong: rgba(58, 42, 26, 0.28);
+  --text-primary: #241d17;
+  --text-secondary: #5a4c3f;
+  --text-muted: #786a5c;
+  --accent: #a2552f;
+  --accent-hover: #8d4827;
+  --accent-text: #8c4524;
+  --accent-soft: rgba(162, 85, 47, 0.13);
+  --accent-border: rgba(162, 85, 47, 0.42);
+  --btn-primary-fg: #f8f2e8;
+  --dial-tick: rgba(58, 42, 26, 0.35);
+  --dial-tick-minor: rgba(58, 42, 26, 0.14);
+  --needle: #b93815;
+  --fab-bg: #2c221b;
+  --fab-fg: #f5ede0;
+  --fab-border: rgba(162, 85, 47, 0.4);
+  --shadow-deck: 0 18px 34px -18px rgba(45, 32, 18, 0.32);
+  --rec-dot: #c93b2c;
+}
+
+/* === THEME 6: MONO (Matte graphite & muted pewter — zero color cast) === */
+[data-theme="mono"] {
+  color-scheme: dark;
+  --bg-page: #141415;
+  --bg-page-image: linear-gradient(180deg, #181819 0%, #121213 100%);
+  --header-bg: #161617;
+  --deck-bg: linear-gradient(180deg, #212123 0%, #19191b 100%);
+  --deck-trim: #6e6e73;
+  --well-bg: linear-gradient(180deg, #111112 0%, #161617 100%);
+  --surface: #1d1d1f;
+  --surface-elevated: #28282b;
+  --surface-inset: #131314;
+  --border-subtle: rgba(226, 226, 228, 0.11);
+  --border-strong: rgba(226, 226, 228, 0.24);
+  --text-primary: #e0e0e2;
+  --text-secondary: #a2a2a7;
+  --text-muted: #7a7a80;
+  --accent: #9a9aa0;
+  --accent-hover: #ababb1;
+  --accent-text: #c2c2c7;
+  --accent-soft: rgba(154, 154, 160, 0.16);
+  --accent-border: rgba(154, 154, 160, 0.42);
+  --btn-primary-fg: #121213;
+  --dial-tick: rgba(226, 226, 228, 0.3);
+  --dial-tick-minor: rgba(226, 226, 228, 0.12);
+  --needle: #c9c9ce;
+  --fab-bg: #262629;
+  --fab-fg: #e4e4e6;
+  --fab-border: rgba(154, 154, 160, 0.42);
+  --shadow-deck: 0 22px 46px -18px rgba(0, 0, 0, 0.85);
+  --rec-dot: #c94840;
+}
+
 @layer base {
   html {
-    background-color: #141210;
-    color: #efe8dc;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
     font-family: var(--font-sans);
-    color-scheme: dark;
   }
 
   body {
-    background-color: #141210;
-    background-image: radial-gradient(
-      ellipse 80% 38% at 50% -10%,
-      rgba(229, 154, 56, 0.09),
-      transparent 65%
-    );
+    background-color: var(--bg-page);
+    background-image: var(--bg-page-image);
+    background-attachment: fixed;
     min-height: 100dvh;
     overflow-x: hidden;
+    transition: background-color 220ms ease, color 220ms ease;
   }
 }
 
@@ -32,14 +268,8 @@
 }
 
 @keyframes on-air-glow {
-  0%, 100% {
-    opacity: 1;
-    box-shadow: 0 0 7px 1px rgba(229, 154, 56, 0.75);
-  }
-  50% {
-    opacity: 0.7;
-    box-shadow: 0 0 12px 2px rgba(229, 154, 56, 0.95);
-  }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
 }
 
 @keyframes pin-shake {
@@ -65,59 +295,51 @@
 .animate-vu-bar { animation: vu-bar 820ms ease-in-out infinite; transform-origin: bottom; }
 .animate-rec-pulse { animation: rec-pulse 1.6s ease-in-out infinite; }
 
-/* Main Hi-Fi Receiver Deck (subtle walnut top edge, clean matte chassis) */
 .stereo-deck {
-  background: linear-gradient(180deg, #211E1A 0%, #191613 100%);
-  border: 1px solid rgba(239, 232, 220, 0.11);
-  border-top: 3px solid #7C4D2B;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 245, 230, 0.08),
-    0 20px 44px -20px rgba(0, 0, 0, 0.85);
+  background: var(--deck-bg);
+  border: 1px solid var(--border-subtle);
+  border-top: 3px solid var(--deck-trim);
+  box-shadow: var(--shadow-deck);
 }
 
-/* Recessed warm-amber backlit FM dial */
 .tuner-strip {
-  background: linear-gradient(180deg, #100E0C 0%, #15120F 100%);
-  border: 1px solid rgba(229, 154, 56, 0.2);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.85);
+  background: var(--well-bg);
+  border: 1px solid var(--accent-border);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 .dial-ticks {
   background-image:
     repeating-linear-gradient(
       90deg,
-      rgba(239, 232, 220, 0.32) 0px,
-      rgba(239, 232, 220, 0.32) 1px,
+      var(--dial-tick) 0px,
+      var(--dial-tick) 1px,
       transparent 1px,
       transparent 14px
     ),
     repeating-linear-gradient(
       90deg,
-      rgba(239, 232, 220, 0.12) 0px,
-      rgba(239, 232, 220, 0.12) 1px,
+      var(--dial-tick-minor) 0px,
+      var(--dial-tick-minor) 1px,
       transparent 1px,
       transparent 4px
     );
 }
 
-/* Clean matte deck bay & modal surfaces */
 .cassette-card,
 .receiver-chassis {
-  background: linear-gradient(180deg, #211E1A 0%, #191613 100%);
-  border: 1px solid rgba(239, 232, 220, 0.1);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 245, 230, 0.06),
-    0 14px 32px -16px rgba(0, 0, 0, 0.8);
+  background: var(--deck-bg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-deck);
 }
 
 .cassette-window,
 .tuner-glass {
-  background: linear-gradient(180deg, #110F0D 0%, #161310 100%);
-  border: 1px solid rgba(239, 232, 220, 0.1);
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.78);
+  background: var(--well-bg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-/* Tactile hardware buttons without heavy cartoon shadows */
 .hw-btn,
 .tactile-btn {
   transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -128,11 +350,20 @@
   transform: translateY(1px);
 }
 
+.btn-accent {
+  background-color: var(--accent);
+  color: var(--btn-primary-fg);
+}
+
+.btn-accent:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
 .analog-groove-surface {
   background-image: repeating-radial-gradient(
     circle at center,
-    rgba(239, 232, 220, 0.04) 0px,
-    rgba(239, 232, 220, 0.04) 1px,
+    rgba(128, 128, 128, 0.08) 0px,
+    rgba(128, 128, 128, 0.08) 1px,
     transparent 1px,
     transparent 4px
   );

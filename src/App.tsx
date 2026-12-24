@@ -17,6 +17,7 @@ import {
   getMemberById,
   getMusicAppById,
 } from './data/roster';
+import { getThemePresetById, type ThemeId } from './data/themes';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { createPinSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import {
@@ -77,6 +78,7 @@ import {
   loadSavedMemberId,
   loadSavedMusicApp,
   loadSavedPin,
+  loadSavedTheme,
   saveDeckSfxEnabled,
   saveHeardMap,
   saveMemberId,
@@ -84,6 +86,7 @@ import {
   savePin,
   savePlaybackMode,
   saveStationRequest,
+  saveTheme,
 } from './utils/storage';
 import { mergeHeardDropIds } from './utils/supabaseMappers';
 import { SILENT_UNLOCK_WAV_DATA_URI } from './utils/wavGenerator';
@@ -111,6 +114,8 @@ export default function App() {
   const transitionTimerRef = useRef<number | null>(null);
   const isModalReplayRef = useRef<boolean>(false);
   const activeReplyIdRef = useRef<string | null>(null);
+
+  const [themeId, setThemeId] = useState<ThemeId>(() => loadSavedTheme());
 
   const [activePin, setActivePin] = useState<string | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
@@ -161,6 +166,21 @@ export default function App() {
   const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
 
   const activeDrop = queue[queueIndex] ?? null;
+
+  // Apply active theme preset to <html> and mobile browser status bar color
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeId);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', getThemePresetById(themeId).metaThemeColor);
+    }
+  }, [themeId]);
+
+  const handleSelectTheme = (nextTheme: ThemeId) => {
+    playDeckClick();
+    setThemeId(nextTheme);
+    saveTheme(nextTheme);
+  };
 
   const queueRef = useRef(queue);
   const queueIndexRef = useRef(queueIndex);
@@ -1156,9 +1176,11 @@ export default function App() {
       <StationHeader
         currentMember={currentMember}
         currentApp={currentMusicApp}
+        currentThemeId={themeId}
         isPlaying={isPlaying}
         isPushSubscribed={isPushSubscribed}
         notifyMode={currentNotifyMode}
+        onSelectTheme={handleSelectTheme}
         onOpenSettings={() => {
           setPushNotice(null);
           setIsSettingsOpen(true);
@@ -1166,13 +1188,12 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 pt-5 sm:space-y-6 sm:px-6 sm:pt-6">
-        {/* Quiet Cohesive Drop Alert Strip */}
         {showEnableAlertsBanner && (
-          <div className="rounded-xl border border-[#EFE8DC]/12 bg-[#1B1814] px-4 py-2.5">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <BellRing className="h-4 w-4 shrink-0 text-amber-400" />
-                <p className="text-xs text-[#D8D0C3]">
+                <BellRing className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+                <p className="text-xs text-[var(--text-secondary)]">
                   Turn on drop alerts so your phone pings when family adds a song.
                 </p>
               </div>
@@ -1181,7 +1202,7 @@ export default function App() {
                   type="button"
                   disabled={pushBusy}
                   onClick={() => void handleEnablePush()}
-                  className="hw-btn inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#EFE8DC] px-3 py-1 text-xs font-bold text-[#141210] hover:bg-white disabled:opacity-50"
+                  className="hw-btn inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-bold text-[var(--accent-text)] disabled:opacity-50"
                 >
                   {pushBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Turn On'}
                 </button>
@@ -1189,29 +1210,28 @@ export default function App() {
                   type="button"
                   aria-label="Dismiss alert reminder"
                   onClick={() => setDismissedAlertBanner(true)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#968D80] hover:bg-white/5 hover:text-[#EFE8DC]"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
             {pushNotice && (
-              <p className="mt-1.5 text-xs text-amber-300">{pushNotice}</p>
+              <p className="mt-1.5 text-xs text-[var(--accent-text)]">{pushNotice}</p>
             )}
           </div>
         )}
 
-        {/* Post-Publish Share Banner */}
         {justPostedDrop && (
           <section
             aria-label="Share your new drop"
-            className="flex flex-col gap-3 rounded-xl border border-amber-400/35 bg-[#1F1A14] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-xl border border-[var(--accent-border)] bg-[var(--surface)] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#EFE8DC]">
+              <p className="text-sm font-semibold text-[var(--text-primary)]">
                 &ldquo;{justPostedDrop.title}&rdquo; is now On Air
               </p>
-              <p className="mt-0.5 text-xs text-[#B8AFA1]">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Family alerts sent — or share a direct link to the group chat.
               </p>
             </div>
@@ -1223,7 +1243,7 @@ export default function App() {
                   if (method === 'clipboard') setPostShareStatus('Copied!');
                   else if (method === 'native') setPostShareStatus('Shared!');
                 }}
-                className="hw-btn inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#EFE8DC] px-3.5 py-1.5 text-xs font-bold text-[#141210] hover:bg-white"
+                className="hw-btn btn-accent inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-bold"
               >
                 {postShareStatus ? (
                   <>
@@ -1241,7 +1261,7 @@ export default function App() {
                 type="button"
                 onClick={() => setJustPostedDrop(null)}
                 aria-label="Dismiss share banner"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A99F91] hover:bg-white/5 hover:text-[#EFE8DC]"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1249,14 +1269,12 @@ export default function App() {
           </section>
         )}
 
-        {/* Dad's Live Station Request */}
         <StationRequestBanner
           request={stationRequest}
           isDad={currentMember.id === 'dad'}
           onSaveRequest={handleSaveStationRequest}
         />
 
-        {/* Restrained 1976 Stereo Deck */}
         <HeroPlayerCard
           members={members}
           currentMemberId={currentMember.id}
@@ -1282,12 +1300,12 @@ export default function App() {
           onOpenExternalSong={pausePlayback}
         />
 
-        {/* Clean Feed Selector */}
+        {/* Feed Selector (Subtle tinted tab — no glaring white bar) */}
         <section aria-label="Radio drop feed" className="pt-1">
           <div
             role="tablist"
             aria-label="Station feeds"
-            className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#EFE8DC]/10 bg-[#181512] p-1"
+            className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
           >
             {FEED_TABS.map((tab) => {
               const selected = activeTab === tab.id;
@@ -1301,18 +1319,14 @@ export default function App() {
                     playDeckClick();
                     setActiveTab(tab.id);
                   }}
-                  className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                  className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                     selected
-                      ? 'bg-[#EFE8DC] text-[#141210]'
-                      : 'text-[#A99F91] hover:bg-white/[0.04] hover:text-[#EFE8DC]'
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <span className="whitespace-nowrap">{tab.label}</span>
-                  <span
-                    className={`font-mono text-[10.5px] tabular-nums ${
-                      selected ? 'text-[#52493E]' : 'text-[#7F776B]'
-                    }`}
-                  >
+                  <span className="font-mono text-[10.5px] tabular-nums opacity-75">
                     {tabCounts[tab.id]}
                   </span>
                 </button>
@@ -1325,19 +1339,19 @@ export default function App() {
               role="status"
               className="cassette-card mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center"
             >
-              <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
-              <p className="mt-3 text-sm text-[#B8AFA1]">Tuning into 19.76 FM…</p>
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-text)]" />
+              <p className="mt-3 text-sm text-[var(--text-secondary)]">Tuning into 19.76 FM…</p>
             </div>
           ) : feedError ? (
             <div
               role="alert"
               className="cassette-card mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-10 text-center"
             >
-              <p className="text-sm text-amber-200">{feedError}</p>
+              <p className="text-sm text-[var(--accent-text)]">{feedError}</p>
               <button
                 type="button"
                 onClick={() => supabaseClient && void loadStationData(supabaseClient)}
-                className="hw-btn mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#EFE8DC] px-4 py-2 text-xs font-bold text-[#141210]"
+                className="hw-btn btn-accent mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold"
               >
                 <RefreshCw className="h-4 w-4" />
                 Retry Connection
@@ -1375,7 +1389,7 @@ export default function App() {
               role="tabpanel"
               className="cassette-card mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center"
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#EFE8DC]/12 bg-[#161310] text-amber-400">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--accent-text)]">
                 {activeTab === 'vault' ? (
                   <Lock className="h-5 w-5" />
                 ) : activeTab === 'picked_for_me' ? (
@@ -1384,14 +1398,14 @@ export default function App() {
                   <Radio className="h-5 w-5" />
                 )}
               </div>
-              <h2 className="mt-3 font-display text-xl font-semibold text-[#EFE8DC]">
+              <h2 className="mt-3 font-display text-xl font-semibold text-[var(--text-primary)]">
                 {activeTab === 'picked_for_me'
                   ? `No tracks picked for ${currentMember.name} yet`
                   : activeTab === 'vault'
                     ? 'The Vault is empty'
                     : 'Side A · Track 01 is waiting'}
               </h2>
-              <p className="mt-1.5 max-w-sm text-sm text-[#A99F91]">
+              <p className="mt-1.5 max-w-sm text-sm text-[var(--text-secondary)]">
                 {activeTab === 'picked_for_me'
                   ? 'When someone tags you on a song, it shows up here and plays first.'
                   : activeTab === 'vault'
@@ -1402,16 +1416,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenDropModal}
-                  className="hw-btn mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EFE8DC] px-5 py-2.5 text-xs font-bold text-[#141210] hover:bg-white"
+                  className="hw-btn btn-accent mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold"
                 >
-                  <Mic className="h-4 w-4 text-red-600" />
+                  <Mic className="h-4 w-4" />
                   Drop Track 01
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setActiveTab('on_air')}
-                  className="hw-btn mt-5 min-h-[42px] rounded-xl border border-[#EFE8DC]/15 bg-[#1B1814] px-4 py-2 text-xs font-semibold text-[#EFE8DC]"
+                  className="hw-btn mt-5 min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)]"
                 >
                   Back to On Air
                 </button>
@@ -1421,14 +1435,19 @@ export default function App() {
         </section>
       </main>
 
-      {/* Clean Floating Drop a Track Button */}
+      {/* Dark Machined Floating Drop a Track Button (Zero White Glare!) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 sm:justify-end sm:px-6">
         <button
           type="button"
           onClick={handleOpenDropModal}
-          className="hw-btn pointer-events-auto flex min-h-[50px] items-center gap-2.5 whitespace-nowrap rounded-full border border-[#EFE8DC]/20 bg-[#EFE8DC] px-5 py-3 text-sm font-bold text-[#141210] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.8)] hover:bg-white"
+          className="hw-btn pointer-events-auto flex min-h-[50px] items-center gap-2.5 whitespace-nowrap rounded-full border px-5 py-3 text-sm font-bold shadow-[0_12px_28px_-6px_rgba(0,0,0,0.65)] hover:brightness-110"
+          style={{
+            backgroundColor: 'var(--fab-bg)',
+            color: 'var(--fab-fg)',
+            borderColor: 'var(--fab-border)',
+          }}
         >
-          <span className="h-2.5 w-2.5 rounded-full bg-red-600" />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'var(--rec-dot)' }} />
           <span>Drop a Track</span>
         </button>
       </div>
@@ -1453,6 +1472,7 @@ export default function App() {
         members={members}
         currentMemberId={currentMember.id}
         currentMusicApp={currentMusicApp.id}
+        currentThemeId={themeId}
         notifyMode={currentNotifyMode}
         isPushSubscribed={isPushSubscribed}
         pushPermission={pushPermission}
@@ -1462,6 +1482,7 @@ export default function App() {
         deckSfxEnabled={deckSfxEnabled}
         onSelectMember={handleSelectMemberInSettings}
         onSelectMusicApp={handleSelectMusicAppInSettings}
+        onSelectTheme={handleSelectTheme}
         onChangeNotifyMode={handleChangeNotifyMode}
         onEnablePush={() => handleEnablePush()}
         onSendTestPush={handleSendTestPush}
