@@ -8,6 +8,7 @@ const KEYS = {
   MUSIC_APP: 'dadrocks_music_app',
   HEARD_BY_MEMBER: 'dadrocks_heard_by_member',
   PLAYBACK_MODE: 'dadrocks_playback_mode',
+  LOOP_ENABLED: 'dadrocks_loop_enabled',
   STATION_REQUEST: 'dadrocks_station_request',
   DISMISSED_IOS_TIP: 'dadrocks_dismissed_ios_tip',
   DECK_SFX: 'dadrocks_deck_sfx',
@@ -67,6 +68,14 @@ export function loadPlaybackMode(): PlaybackMode {
 }
 
 export function savePlaybackMode(mode: PlaybackMode): void { safeSet(KEYS.PLAYBACK_MODE, mode); }
+
+export function loadLoopEnabled(): boolean {
+  return safeGet(KEYS.LOOP_ENABLED) === '1';
+}
+
+export function saveLoopEnabled(enabled: boolean): void {
+  safeSet(KEYS.LOOP_ENABLED, enabled ? '1' : '0');
+}
 
 export function loadHeardMap(): Record<string, string[]> {
   const raw = safeGet(KEYS.HEARD_BY_MEMBER);

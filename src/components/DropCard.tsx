@@ -12,13 +12,16 @@ import {
   Mic,
   Pause,
   Play,
+  Plus,
   Share2,
   Square,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { getMemberById } from '../data/roster';
 import {
+  MAX_CUSTOM_REACTION_LENGTH,
   MAX_VAULTED_DROPS,
   REACTION_OPTIONS,
   VOICE_REPLY_MAX_SECONDS,
@@ -96,6 +99,8 @@ export function DropCard({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [pendingReaction, setPendingReaction] = useState<ReactionLabel | null>(null);
+  const [isAddingCustom, setIsAddingCustom] = useState(false);
+  const [customDraft, setCustomDraft] = useState('');
 
   const [isRecordingReply, setIsRecordingReply] = useState(false);
   const [replyRemainingSec, setReplyRemainingSec] = useState(VOICE_REPLY_MAX_SECONDS);
@@ -132,11 +137,21 @@ export function DropCard({
   const isDad = currentMember.id === 'dad';
   const voiceReplies = drop.replies.filter((reply) => Boolean(reply.audioUrl));
 
+  // Merge standard reactions with any custom stamps family members left on this drop
+  const customReactions = Array.from(
+    new Set(
+      drop.replies
+        .filter((r) => Boolean(r.reaction) && !r.audioUrl && !REACTION_OPTIONS.includes(r.reaction!))
+        .map((r) => r.reaction as string)
+    )
+  );
+  const allReactions = [...REACTION_OPTIONS, ...customReactions];
+
   const handleVaultClick = async () => {
     setVaultNotice(null);
     if (!drop.inVault && vaultedCount >= MAX_VAULTED_DROPS) {
       setVaultNotice(
-        `The Vault is full (${MAX_VAULTED_DROPS}/${MAX_VAULTED_DROPS}). Ask Dad to un-vault one first.`
+        `The Vault is full (${MAX_VAULTED_DROPS}/${MAX_VAULTED_DROPS}). Un-vault one first.`
       );
       return;
     }
@@ -173,13 +188,23 @@ export function DropCard({
   };
 
   const handleReactionClick = async (reaction: ReactionLabel) => {
-    if (pendingReaction) return;
-    setPendingReaction(reaction);
+    const clean = reaction.trim();
+    if (!clean || pendingReaction) return;
+    setPendingReaction(clean);
     try {
-      await onToggleReaction(drop, reaction);
+      await onToggleReaction(drop, clean);
     } finally {
       setPendingReaction(null);
     }
+  };
+
+  const handleCustomSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = customDraft.trim().slice(0, MAX_CUSTOM_REACTION_LENGTH);
+    if (!clean) return;
+    setCustomDraft('');
+    setIsAddingCustom(false);
+    await handleReactionClick(clean);
   };
 
   const stopVoiceReplyRecording = () => {
@@ -473,9 +498,10 @@ export function DropCard({
             </p>
           )}
 
+          {/* Reactions + Custom Stamp + 15s Voice Reply */}
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {REACTION_OPTIONS.map((reaction) => {
+              {allReactions.map((reaction) => {
                 const matching = drop.replies.filter(
                   (r) => r.reaction === reaction && !r.audioUrl
                 );
@@ -502,6 +528,18 @@ export function DropCard({
                   </button>
                 );
               })}
+
+              {!isAddingCustom && (
+                <button
+                  type="button"
+                  onClick={() => setIsAddingCustom(true)}
+                  aria-label="Add custom reaction"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-dashed border-[var(--border-strong)] bg-transparent px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Custom</span>
+                </button>
+              )}
 
               {isRecordingReply ? (
                 <button
@@ -533,6 +571,38 @@ export function DropCard({
                 </button>
               )}
             </div>
+
+            {isAddingCustom && (
+              <form onSubmit={(e) => void handleCustomSubmit(e)} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={customDraft}
+                  onChange={(e) => setCustomDraft(e.target.value)}
+                  maxLength={MAX_CUSTOM_REACTION_LENGTH}
+                  placeholder="2–3 word stamp (e.g. Core memory)"
+                  autoFocus
+                  className="min-h-[36px] flex-1 rounded-lg border border-[var(--accent-border)] bg-[var(--surface-inset)] px-3 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!customDraft.trim() || Boolean(pendingReaction)}
+                  className="hw-btn btn-accent min-h-[36px] rounded-lg px-3 py-1 text-xs font-bold disabled:opacity-45"
+                >
+                  Add
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingCustom(false);
+                    setCustomDraft('');
+                  }}
+                  aria-label="Cancel custom reaction"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-elevated)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
 
             {replyError && <p role="alert" className="text-xs text-[var(--accent-text)]">{replyError}</p>}
 

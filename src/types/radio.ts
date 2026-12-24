@@ -22,16 +22,19 @@ export type DropComposeMode = 'share_song' | 'own_take';
 
 export type OriginalTakeTag = 'Vocals / Guitar' | 'Vocals' | 'Guitar' | 'Poem';
 
-export type ReactionLabel = 'Added to playlist' | 'That vocal' | 'Hit me hard';
+export type ReactionLabel = string;
 
-export const REACTION_OPTIONS: readonly ReactionLabel[] = [
+export const REACTION_OPTIONS: readonly string[] = [
+  'Windows down',
+  'That riff',
   'Added to playlist',
-  'That vocal',
-  'Hit me hard',
+  'Made my day',
 ] as const;
 
-export const MAX_VAULTED_DROPS = 25;
+export const MAX_VAULTED_DROPS = 250;
+export const DAILY_DROP_LIMIT = 3;
 export const VOICE_REPLY_MAX_SECONDS = 15;
+export const MAX_CUSTOM_REACTION_LENGTH = 24;
 
 export interface FamilyMember {
   id: MemberId;
@@ -41,6 +44,7 @@ export interface FamilyMember {
   initials: string;
   musicApp?: MusicAppId | null;
   notifyMode?: NotifyMode;
+  personalPin?: string | null;
   heardDropIds?: string[];
   isHost?: boolean;
 }
@@ -61,6 +65,14 @@ export interface DropReply {
   audioPath?: string | null;
   audioUrl?: string | null;
   durationSec?: number | null;
+}
+
+export interface VaultVote {
+  id: string;
+  dropId: string;
+  memberId: MemberId;
+  voteType: 'vault' | 'unvault';
+  createdAt: string;
 }
 
 export interface RadioDrop {
@@ -90,6 +102,7 @@ export interface RadioDrop {
   spotifyUrl?: string;
   youtubeVideoId?: string;
   replies: DropReply[];
+  vaultVotes?: VaultVote[];
 }
 
 export interface StationRequest {

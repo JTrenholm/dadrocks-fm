@@ -1,4 +1,4 @@
-import { ExternalLink, Pause, Play, SkipForward, Square } from 'lucide-react';
+import { ExternalLink, Pause, Play, Repeat, SkipForward, Square } from 'lucide-react';
 import { getMemberById } from '../data/roster';
 import type {
   FamilyMember,
@@ -19,7 +19,9 @@ interface HeroPlayerCardProps {
   unheardTotal: number;
   unheardPickedForYou: number;
   playbackMode: PlaybackMode;
+  loopEnabled: boolean;
   onChangePlaybackMode: (mode: PlaybackMode) => void;
+  onToggleLoop: () => void;
   activeDrop: RadioDrop | null;
   isPlaying: boolean;
   playbackPhase: PlaybackPhase;
@@ -78,7 +80,9 @@ export function HeroPlayerCard({
   unheardTotal,
   unheardPickedForYou,
   playbackMode,
+  loopEnabled,
   onChangePlaybackMode,
+  onToggleLoop,
   activeDrop,
   isPlaying,
   playbackPhase,
@@ -130,7 +134,13 @@ export function HeroPlayerCard({
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: isPlaying ? 'var(--rec-dot)' : 'var(--accent)' }}
             />
-            {isPlaying ? 'ON AIR · STEREO' : '19.76 FM · STANDBY'}
+            {isPlaying
+              ? loopEnabled
+                ? 'ON AIR · DRIVE LOOP'
+                : 'ON AIR · STEREO'
+              : loopEnabled
+                ? '19.76 FM · LOOP ARMED'
+                : '19.76 FM · STANDBY'}
           </span>
           <span className="font-semibold text-[var(--accent-text)] tabular-nums">
             {activeDrop
@@ -225,7 +235,7 @@ export function HeroPlayerCard({
           </div>
         </div>
 
-        {/* Transport Controls (Muted Accent Key — No Jarring White!) */}
+        {/* Transport Controls */}
         <div className="flex flex-col justify-between gap-2.5 lg:col-span-5">
           <button
             type="button"
@@ -239,7 +249,9 @@ export function HeroPlayerCard({
               <span className="mt-0.5 block text-xs font-medium opacity-80 tabular-nums">
                 {unheardTotal > 0
                   ? `${unheardTotal} unheard drop${unheardTotal === 1 ? '' : 's'} waiting`
-                  : 'Weighted family shuffle'}
+                  : loopEnabled
+                    ? 'Continuous drive shuffle'
+                    : 'Weighted family shuffle'}
               </span>
             </div>
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-black/20">
@@ -251,12 +263,12 @@ export function HeroPlayerCard({
             </span>
           </button>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={onTogglePlayPause}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
             >
               {isPlaying ? (
                 <Pause className="h-3.5 w-3.5 text-[var(--accent-text)]" />
@@ -269,7 +281,7 @@ export function HeroPlayerCard({
               type="button"
               onClick={onNextTrack}
               aria-label="Next track"
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)]"
             >
               <SkipForward className="h-3.5 w-3.5" />
               <span>Next</span>
@@ -278,10 +290,24 @@ export function HeroPlayerCard({
               type="button"
               onClick={onStop}
               aria-label="Stop"
-              className="hw-btn flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="hw-btn flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <Square className="h-3 w-3 fill-current" />
               <span>Stop</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={loopEnabled}
+              onClick={onToggleLoop}
+              title="Drive Loop: keep spinning continuously without stopping"
+              className={`hw-btn flex min-h-[44px] items-center justify-center gap-1 rounded-lg border px-1.5 text-xs font-semibold ${
+                loopEnabled
+                  ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-border)]'
+              }`}
+            >
+              <Repeat className="h-3.5 w-3.5" />
+              <span>Loop</span>
             </button>
           </div>
 

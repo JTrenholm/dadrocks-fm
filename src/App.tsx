@@ -35,19 +35,21 @@ import {
   updateStationRequestInSupabase,
   type CreateDropPayload,
 } from './services/radioApi';
-import type {
-  DropReply,
-  FamilyMember,
-  FeedTab,
-  MemberId,
-  MusicAppId,
-  NotifyMode,
-  PlaybackContext,
-  PlaybackMode,
-  PlaybackPhase,
-  RadioDrop,
-  ReactionLabel,
-  StationRequest,
+import {
+  DAILY_DROP_LIMIT,
+  MAX_VAULTED_DROPS,
+  type DropReply,
+  type FamilyMember,
+  type FeedTab,
+  type MemberId,
+  type MusicAppId,
+  type NotifyMode,
+  type PlaybackContext,
+  type PlaybackMode,
+  type PlaybackPhase,
+  type RadioDrop,
+  type ReactionLabel,
+  type StationRequest,
 } from './types/radio';
 import { playDeckClick, playTunerSweep } from './utils/analogSfx';
 import {
@@ -76,6 +78,7 @@ import {
   loadCachedStationRequest,
   loadDeckSfxEnabled,
   loadHeardMap,
+  loadLoopEnabled,
   loadPlaybackMode,
   loadSavedMemberId,
   loadSavedMusicApp,
@@ -83,6 +86,7 @@ import {
   loadSavedTheme,
   saveDeckSfxEnabled,
   saveHeardMap,
+  saveLoopEnabled,
   saveMemberId,
   saveMusicApp,
   savePin,
@@ -109,12 +113,37 @@ const FEED_TABS: readonly { id: FeedTab; label: string }[] = [
   { id: 'vault', label: 'The Vault' },
 ];
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 function extractPinFromLocation(): string | null {
   if (typeof window === 'undefined') return null;
   const fromHash = parsePinFromHash(window.location.hash);
   if (fromHash) return fromHash;
   const fromQuery = new URLSearchParams(window.location.search).get('pin')?.trim() ?? null;
   return fromQuery && /^\d{4}$/.test(fromQuery) ? fromQuery : null;
+}
+
+function computeStationFingerprint(
+  list: readonly RadioDrop[],
+  req: StationRequest | null
+): string {
+  const dropsSig = list
+    .map(
+      (d) =>
+        `${d.id}:${d.inVault ? 1 : 0}:${d.daysLeft ?? ''}:${d.replies
+          .map((r) => `${r.id}:${r.reaction ?? ''}:${r.audioUrl ? 1 : 0}`)
+          .join(',')}`
+    )
+    .join('|');
+  return `${req?.text ?? ''}::${req?.updatedAt ?? ''}::${dropsSig}`;
+}
+
+function formatRemainingWindow(ms: number): string {
+  const mins = Math.max(1, Math.ceil(ms / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
 }
 
 export default function App() {
@@ -152,6 +181,7 @@ export default function App() {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeedTab>('on_air');
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>(() => loadPlaybackMode());
+  const [loopEnabled, setLoopEnabled] = useState<boolean>(() => loadLoopEnabled());
   const [heardByMember, setHeardByMember] = useState<Record<string, string[]>>(() =>
     loadHeardMap()
   );
@@ -201,34 +231,72 @@ export default function App() {
     saveTheme(nextTheme);
   };
 
+  const currentHeardSet = useMemo(() => {
+    if (!memberId) return new Set<string>();
+    return new Set(heardByMember[memberId] ?? []);
+  }, [heardByMember, memberId]);
+
+  const stationFingerprint = useMemo(
+    () => computeStationFingerprint(drops, stationRequest),
+    [drops, stationRequest]
+  );
+
   const queueRef = useRef(queue);
   const queueIndexRef = useRef(queueIndex);
   const playContextRef = useRef(playContext);
   const playbackPhaseRef = useRef(playbackPhase);
   const playbackModeRef = useRef(playbackMode);
+  const loopEnabledRef = useRef(loopEnabled);
   const isPlayingRef = useRef(isPlaying);
   const isDropModalOpenRef = useRef(isDropModalOpen);
   const membersRef = useRef(members);
+  const dropsRef = useRef(drops);
+  const memberIdRef = useRef(memberId);
+  const currentHeardSetRef = useRef(currentHeardSet);
+  const supabaseClientRef = useRef(supabaseClient);
+  const stationFingerprintRef = useRef(stationFingerprint);
 
   queueRef.current = queue;
   queueIndexRef.current = queueIndex;
   playContextRef.current = playContext;
   playbackPhaseRef.current = playbackPhase;
   playbackModeRef.current = playbackMode;
+  loopEnabledRef.current = loopEnabled;
   isPlayingRef.current = isPlaying;
   isDropModalOpenRef.current = isDropModalOpen;
   membersRef.current = members;
+  dropsRef.current = drops;
+  memberIdRef.current = memberId;
+  currentHeardSetRef.current = currentHeardSet;
+  supabaseClientRef.current = supabaseClient;
+  stationFingerprintRef.current = stationFingerprint;
   activeReplyIdRef.current = activeReplyId;
-
-  const currentHeardSet = useMemo(() => {
-    if (!memberId) return new Set<string>();
-    return new Set(heardByMember[memberId] ?? []);
-  }, [heardByMember, memberId]);
 
   const chromeIntentUrl = useMemo(
     () => buildOpenInChromeIntentUrl(activePin ?? extractPinFromLocation() ?? loadSavedPin()),
     [activePin]
   );
+
+  // Rolling 24-hour drop allowance for the current member
+  const { dropsUsedToday, nextDropResetLabel } = useMemo(() => {
+    if (!memberId) return { dropsUsedToday: 0, nextDropResetLabel: null };
+    const now = Date.now();
+    const recentTimestamps = drops
+      .filter((d) => d.djMemberId === memberId)
+      .map((d) => new Date(d.createdAt).getTime())
+      .filter((ts) => Number.isFinite(ts) && now - ts < ONE_DAY_MS)
+      .sort((a, b) => a - b);
+
+    if (recentTimestamps.length < DAILY_DROP_LIMIT) {
+      return { dropsUsedToday: recentTimestamps.length, nextDropResetLabel: null };
+    }
+    const oldestRelevant = recentTimestamps[recentTimestamps.length - DAILY_DROP_LIMIT];
+    const remainingMs = Math.max(60000, oldestRelevant + ONE_DAY_MS - now);
+    return {
+      dropsUsedToday: recentTimestamps.length,
+      nextDropResetLabel: formatRemainingWindow(remainingMs),
+    };
+  }, [drops, memberId]);
 
   const clearTransitionTimer = useCallback(() => {
     if (transitionTimerRef.current !== null) {
@@ -256,6 +324,7 @@ export default function App() {
     }
   }, []);
 
+  // Playback-safe silent sync: skips React state writes when nothing changed
   const refreshStationDataSilently = useCallback(async (client: SupabaseClient, force = false) => {
     const now = Date.now();
     if (!force && now - lastSilentSyncRef.current < 3000) return;
@@ -265,11 +334,14 @@ export default function App() {
         fetchActiveAndVaultedDrops(client),
         fetchStationRequest(client).catch(() => null),
       ]);
+      const nextFp = computeStationFingerprint(liveDrops, liveRequest);
+      if (nextFp === stationFingerprintRef.current) return;
+      stationFingerprintRef.current = nextFp;
       setDrops(liveDrops);
       setStationRequest(liveRequest);
       saveStationRequest(liveRequest);
     } catch {
-      // Background refresh failures should stay silent
+      // Never disturb active playback on background sync hiccups
     }
   }, []);
 
@@ -290,12 +362,14 @@ export default function App() {
 
     document.addEventListener('visibilitychange', triggerSync);
     window.addEventListener('focus', triggerSync);
+    window.addEventListener('pageshow', triggerSync);
     window.addEventListener('online', triggerSync);
 
     return () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', triggerSync);
       window.removeEventListener('focus', triggerSync);
+      window.removeEventListener('pageshow', triggerSync);
       window.removeEventListener('online', triggerSync);
     };
   }, [supabaseClient, refreshStationDataSilently]);
@@ -324,12 +398,14 @@ export default function App() {
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
     document.addEventListener('visibilitychange', checkForSwUpdate);
     window.addEventListener('focus', checkForSwUpdate);
+    window.addEventListener('pageshow', checkForSwUpdate);
     checkForSwUpdate();
 
     return () => {
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       document.removeEventListener('visibilitychange', checkForSwUpdate);
       window.removeEventListener('focus', checkForSwUpdate);
+      window.removeEventListener('pageshow', checkForSwUpdate);
     };
   }, []);
 
@@ -683,7 +759,7 @@ export default function App() {
         memberId,
         currentHeardSet
       );
-      startDropAtIndex([drop, ...orderedRest], 0, 'single');
+      startDropAtIndex([drop, ...orderedRest], 0, loopEnabledRef.current ? 'queue' : 'single');
     },
     [currentHeardSet, drops, memberId, pausePlayback, startDropAtIndex]
   );
@@ -782,16 +858,26 @@ export default function App() {
 
     markDropHeard(currentDrop.id);
 
+    // Opportunistic silent sync on track finish (keeps iPhone fresh even when timers pause)
+    if (supabaseClientRef.current) {
+      void refreshStationDataSilently(supabaseClientRef.current);
+    }
+
     const decision = resolveOnEndedTransition({
       drop: currentDrop,
       phase: playbackPhaseRef.current,
       playbackMode: playbackModeRef.current,
-      playContext: playContextRef.current,
+      playContext: loopEnabledRef.current ? 'queue' : playContextRef.current,
       queueIndex: queueIndexRef.current,
       queueLength: queueRef.current.length,
     });
 
     if (decision.action === 'play_preview_after_pause') {
+      if (loopEnabledRef.current && currentDrop.previewUrl) {
+        // Zero-gap transition keeps iOS lock-screen audio alive during drives
+        playDropAtPhase(currentDrop, 'preview');
+        return;
+      }
       playbackPhaseRef.current = 'transition';
       setPlaybackPhase('transition');
       clearTransitionTimer();
@@ -808,6 +894,10 @@ export default function App() {
     }
 
     if (decision.action === 'advance_queue_after_pause') {
+      if (loopEnabledRef.current) {
+        startDropAtIndex(queueRef.current, decision.nextIndex, 'queue');
+        return;
+      }
       playbackPhaseRef.current = 'transition';
       setPlaybackPhase('transition');
       clearTransitionTimer();
@@ -818,9 +908,26 @@ export default function App() {
       return;
     }
 
+    // Drive Loop: seamlessly reshuffle fresh queue when reaching the end
+    if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
+      const fresh = buildTagWeightedQueue(
+        dropsRef.current,
+        memberIdRef.current,
+        currentHeardSetRef.current
+      );
+      if (fresh.length > 0) {
+        if (fresh.length > 1 && fresh[0].id === currentDrop.id) {
+          const first = fresh.shift();
+          if (first) fresh.push(first);
+        }
+        startDropAtIndex(fresh, 0, 'queue');
+        return;
+      }
+    }
+
     setIsPlaying(false);
     setElapsedSec(0);
-  }, [clearTransitionTimer, markDropHeard, playDropAtPhase, startDropAtIndex]);
+  }, [clearTransitionTimer, markDropHeard, playDropAtPhase, refreshStationDataSilently, startDropAtIndex]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -1015,6 +1122,16 @@ export default function App() {
     });
   };
 
+  const handleToggleLoop = () => {
+    playDeckClick();
+    setLoopEnabled((prev) => {
+      const next = !prev;
+      loopEnabledRef.current = next;
+      saveLoopEnabled(next);
+      return next;
+    });
+  };
+
   const handleExportArchive = () => {
     const payload = {
       station: 'DadRocks.FM',
@@ -1082,6 +1199,11 @@ export default function App() {
   const handleSubmitNewDrop = async (payload: CreateDropPayload): Promise<RadioDrop> => {
     if (!supabaseClient) {
       throw new Error('Station connection is not ready.');
+    }
+    if (dropsUsedToday >= DAILY_DROP_LIMIT) {
+      throw new Error(
+        `Daily limit reached (${DAILY_DROP_LIMIT} drops per 24h). Delete a recent drop to swap one out.`
+      );
     }
     const created = await createDropInSupabase(supabaseClient, payload);
     setDrops((prev) => [created, ...prev]);
@@ -1415,7 +1537,9 @@ export default function App() {
           unheardTotal={unheardTotal}
           unheardPickedForYou={unheardPickedForYou}
           playbackMode={playbackMode}
+          loopEnabled={loopEnabled}
           onChangePlaybackMode={handleChangePlaybackMode}
+          onToggleLoop={handleToggleLoop}
           activeDrop={activeDrop}
           isPlaying={isPlaying}
           playbackPhase={playbackPhase}
@@ -1539,7 +1663,7 @@ export default function App() {
                 {activeTab === 'picked_for_me'
                   ? 'When someone tags you on a song, it shows up here and plays first.'
                   : activeTab === 'vault'
-                    ? 'Lock favorite family drops in The Vault to keep them forever.'
+                    ? `Lock favorite family drops in The Vault to preserve voice intros and tracks forever (up to ${MAX_VAULTED_DROPS} tracks).`
                     : 'Record a quick voice intro and drop the first song on DadRocks.FM.'}
               </p>
               {activeTab === 'on_air' ? (
@@ -1591,6 +1715,9 @@ export default function App() {
         currentMember={currentMember}
         stationRequest={stationRequest}
         promptIndex={composerPromptIndex}
+        dropsUsedToday={dropsUsedToday}
+        dailyDropLimit={DAILY_DROP_LIMIT}
+        nextDropResetLabel={nextDropResetLabel}
         onCyclePrompt={() => setComposerPromptIndex((prev) => prev + 1)}
         isReplayingPreview={isReplayingModalClip}
         onReplayRecording={handleReplayModalRecording}

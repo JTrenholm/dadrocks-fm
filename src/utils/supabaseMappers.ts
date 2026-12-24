@@ -1,13 +1,11 @@
 import { computeMemberInitials, isValidMusicAppId } from '../data/roster';
 import {
   MAX_VAULTED_DROPS,
-  REACTION_OPTIONS,
   type DropReply,
   type FamilyMember,
   type NotifyMode,
   type OriginalTakeTag,
   type RadioDrop,
-  type ReactionLabel,
   type StationRequest,
 } from '../types/radio';
 
@@ -19,6 +17,7 @@ export interface DbMemberRow {
   sort_order?: number | null;
   music_app?: string | null;
   notify_mode?: string | null;
+  personal_pin?: string | null;
   heard_drop_ids?: string[] | null;
 }
 
@@ -100,6 +99,7 @@ export function mapDbMemberToFamilyMember(row: DbMemberRow): FamilyMember {
     initials: computeMemberInitials(name),
     musicApp: isValidMusicAppId(row.music_app) ? row.music_app : null,
     notifyMode,
+    personalPin: row.personal_pin?.trim() || null,
     heardDropIds: Array.isArray(row.heard_drop_ids)
       ? row.heard_drop_ids.filter((id): id is string => typeof id === 'string')
       : [],
@@ -118,10 +118,8 @@ export function mapDbStationSettings(row: DbStationSettingsRow | null | undefine
 }
 
 export function mapDbReplyToDropReply(row: DbReplyRow): DropReply {
-  const rawReaction = row.emoji_label ?? row.reaction ?? row.reaction_type ?? row.text ?? null;
-  const reaction = REACTION_OPTIONS.includes(rawReaction as ReactionLabel)
-    ? (rawReaction as ReactionLabel)
-    : null;
+  const rawReaction = (row.emoji_label ?? row.reaction ?? row.reaction_type ?? row.text ?? '').trim();
+  const reaction = !row.audio_url && rawReaction.length > 0 ? rawReaction : null;
 
   return {
     id: row.id,

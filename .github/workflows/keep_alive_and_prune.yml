@@ -28,7 +28,7 @@ jobs:
               if (error) throw error;
               const now = new Date();
               const toPrune = (active || []).filter((d, idx) =>
-                idx >= 60 || (d.expires_at && new Date(d.expires_at) < now)
+                idx >= 250 || (d.expires_at && new Date(d.expires_at) < now)
               );
               if (!toPrune.length) {
                 console.log("Station fresh. Active un-vaulted:", (active || []).length);
