@@ -4,6 +4,7 @@ import type {
   FamilyMember,
   MemberId,
   MusicAppId,
+  NotifyMode,
   OriginalTakeTag,
   RadioDrop,
   ReactionLabel,
@@ -45,9 +46,7 @@ export async function searchMusicViaEdge(
     const { data, error } = await client.functions.invoke('resolve-music', {
       body: { query },
     });
-    if (error || !data || !Array.isArray(data.results)) {
-      return [];
-    }
+    if (error || !data || !Array.isArray(data.results)) return [];
     return data.results as ResolvedMusicTrack[];
   } catch {
     return [];
@@ -62,9 +61,7 @@ export async function resolveMusicUrlViaEdge(
     const { data, error } = await client.functions.invoke('resolve-music', {
       body: { url },
     });
-    if (error || !data || !Array.isArray(data.results) || data.results.length === 0) {
-      return null;
-    }
+    if (error || !data || !Array.isArray(data.results) || data.results.length === 0) return null;
     return data.results[0] as ResolvedMusicTrack;
   } catch {
     return null;
@@ -80,12 +77,59 @@ export async function findYouTubeVideoIdViaEdge(
     const { data, error } = await client.functions.invoke('resolve-music', {
       body: { action: 'find-youtube', artist, title },
     });
-    if (error || !data || typeof data.youtubeVideoId !== 'string') {
-      return null;
-    }
+    if (error || !data || typeof data.youtubeVideoId !== 'string') return null;
     return data.youtubeVideoId || null;
   } catch {
     return null;
+  }
+}
+
+export async function savePushSubscription(
+  client: SupabaseClient,
+  sub: { memberId: MemberId; endpoint: string; p256dh: string; auth: string }
+): Promise<void> {
+  const { error } = await client.from('push_subscriptions').upsert(
+    {
+      member_id: sub.memberId,
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'endpoint' }
+  );
+  if (error) throw error;
+}
+
+export async function deletePushSubscription(
+  client: SupabaseClient,
+  endpoint: string
+): Promise<void> {
+  const { error } = await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  if (error) throw error;
+}
+
+export async function triggerDropPushNotification(
+  client: SupabaseClient,
+  params: {
+    memberId: MemberId;
+    djName: string;
+    trackTitle: string;
+    artistName: string;
+    taggedMemberIds: MemberId[];
+    isOriginal: boolean;
+    testSelf?: boolean;
+  }
+): Promise<{ sent: number }> {
+  try {
+    const { data, error } = await client.functions.invoke('send-push', {
+      body: params,
+    });
+    if (error) return { sent: 0 };
+    return { sent: typeof data?.sent === 'number' ? data.sent : 0 };
+  } catch {
+    return { sent: 0 };
   }
 }
 
@@ -95,10 +139,7 @@ export async function fetchMembersForPin(client: SupabaseClient): Promise<Family
     .select('*')
     .order('sort_order', { ascending: true });
 
-  if (error || !data) {
-    return [];
-  }
-
+  if (error || !data) return [];
   return (data as DbMemberRow[]).map(mapDbMemberToFamilyMember);
 }
 
@@ -109,10 +150,7 @@ export async function fetchStationRequest(client: SupabaseClient): Promise<Stati
     .eq('id', 1)
     .maybeSingle();
 
-  if (error) {
-    throw error;
-  }
-
+  if (error) throw error;
   return mapDbStationSettings(data as DbStationSettingsRow | null);
 }
 
@@ -131,22 +169,17 @@ export async function updateStationRequestInSupabase(
     .select('*')
     .single();
 
-  if (error) {
-    throw error;
-  }
-
+  if (error) throw error;
   return mapDbStationSettings(data as DbStationSettingsRow);
 }
 
 export async function updateMemberPreferences(
   client: SupabaseClient,
   memberId: MemberId,
-  patch: { music_app?: MusicAppId; heard_drop_ids?: string[] }
+  patch: { music_app?: MusicAppId; heard_drop_ids?: string[]; notify_mode?: NotifyMode }
 ): Promise<void> {
   const { error } = await client.from('members').update(patch).eq('id', memberId);
-  if (error) {
-    throw error;
-  }
+  if (error) throw error;
 }
 
 export async function fetchActiveAndVaultedDrops(client: SupabaseClient): Promise<RadioDrop[]> {
@@ -157,10 +190,7 @@ export async function fetchActiveAndVaultedDrops(client: SupabaseClient): Promis
     .or(`is_vaulted.eq.true,expires_at.gt.${nowIso}`)
     .order('created_at', { ascending: false });
 
-  if (error) {
-    throw error;
-  }
-
+  if (error) throw error;
   return ((data ?? []) as DbDropRow[]).map((row) => mapDbDropToRadioDrop(row));
 }
 
@@ -200,15 +230,10 @@ export async function uploadAudioBlob(
     upsert: false,
   });
 
-  if (uploadError) {
-    throw uploadError;
-  }
+  if (uploadError) throw uploadError;
 
   const { data: urlData } = client.storage.from(AUDIO_BUCKET).getPublicUrl(path);
-  return {
-    path,
-    publicUrl: urlData.publicUrl,
-  };
+  return { path, publicUrl: urlData.publicUrl };
 }
 
 export async function createDropInSupabase(
@@ -286,10 +311,7 @@ export async function setDropVaultStatus(
     .select('*, replies(*)')
     .single();
 
-  if (error) {
-    throw error;
-  }
-
+  if (error) throw error;
   return mapDbDropToRadioDrop(data as DbDropRow);
 }
 
@@ -301,11 +323,8 @@ export async function deleteDropInSupabase(
   if (paths.length > 0) {
     await client.storage.from(AUDIO_BUCKET).remove(paths).catch(() => {});
   }
-
   const { error: deleteError } = await client.from('drops').delete().eq('id', drop.id);
-  if (deleteError) {
-    throw deleteError;
-  }
+  if (deleteError) throw deleteError;
 }
 
 export async function toggleReactionReply(

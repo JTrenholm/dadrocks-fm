@@ -8,6 +8,8 @@ export type MusicAppId =
 
 export type MemberId = string;
 
+export type NotifyMode = 'all' | 'tagged' | 'none';
+
 export type FeedTab = 'on_air' | 'picked_for_me' | 'vault';
 
 export type PlaybackMode = 'full_radio' | 'intros_only';
@@ -38,6 +40,7 @@ export interface FamilyMember {
   roleLabel: string;
   initials: string;
   musicApp?: MusicAppId | null;
+  notifyMode?: NotifyMode;
   heardDropIds?: string[];
   isHost?: boolean;
 }
@@ -67,11 +70,9 @@ export interface RadioDrop {
   genre: 'Emo' | 'Indie' | 'Country' | 'Rock' | 'Original';
   djMemberId: MemberId;
   djIntroNote: string;
-  createdAt: string; // ISO timestamp
+  createdAt: string;
   expiresAt?: string | null;
-  /** Days remaining before drop expires off-air; undefined when inVault is true */
   daysLeft?: number;
-  /** Locked forever in The Vault */
   inVault: boolean;
   taggedMemberIds: MemberId[];
   coverArtUrl?: string;
@@ -79,13 +80,9 @@ export interface RadioDrop {
   originalTag?: OriginalTakeTag;
   introDurationSec: number;
   previewDurationSec: number;
-  /** Storage path inside Supabase `audio` bucket (for deletion cleanup) */
   introAudioPath?: string;
-  /** HTML5 audio source for the DJ voice intro */
   voiceIntroUrl?: string;
-  /** Detected MediaRecorder mimeType when recorded by the user */
   voiceIntroMimeType?: string;
-  /** HTML5 audio source for the 30s track preview (omitted for Original Takes) */
   previewUrl?: string;
   sourceUrl?: string;
   amazonUrl?: string;

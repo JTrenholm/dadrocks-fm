@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  BellRing,
   Check,
   Loader2,
   Lock,
@@ -8,7 +9,6 @@ import {
   Radio,
   RefreshCw,
   Share2,
-  Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   getMemberById,
   getMusicAppById,
 } from './data/roster';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { createPinSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import {
   createDropInSupabase,
@@ -27,6 +28,7 @@ import {
   fetchStationRequest,
   setDropVaultStatus,
   toggleReactionReply,
+  triggerDropPushNotification,
   updateMemberPreferences,
   updateStationRequestInSupabase,
   type CreateDropPayload,
@@ -37,6 +39,7 @@ import type {
   FeedTab,
   MemberId,
   MusicAppId,
+  NotifyMode,
   PlaybackContext,
   PlaybackMode,
   PlaybackPhase,
@@ -44,10 +47,19 @@ import type {
   ReactionLabel,
   StationRequest,
 } from './types/radio';
+import { playDeckClick, playTunerSweep } from './utils/analogSfx';
 import {
   resolveInitialPhaseForDrop,
   resolveOnEndedTransition,
 } from './utils/playerState';
+import {
+  getActivePushSubscription,
+  getNotificationPermissionState,
+  isPushConfigured,
+  isPushSupported,
+  subscribeDeviceToPush,
+  syncExistingPushSubscription,
+} from './utils/push';
 import {
   buildTagWeightedQueue,
   filterDropsByTab,
@@ -59,13 +71,13 @@ import {
   clearMemberId,
   clearPin,
   loadCachedStationRequest,
-  loadDismissedIosTip,
+  loadDeckSfxEnabled,
   loadHeardMap,
   loadPlaybackMode,
   loadSavedMemberId,
   loadSavedMusicApp,
   loadSavedPin,
-  saveDismissedIosTip,
+  saveDeckSfxEnabled,
   saveHeardMap,
   saveMemberId,
   saveMusicApp,
@@ -81,6 +93,7 @@ import { HeroPlayerCard } from './components/HeroPlayerCard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnboardingSetup } from './components/OnboardingSetup';
 import { PinLockScreen } from './components/PinLockScreen';
+import { PWAInstallGate } from './components/PWAInstallGate';
 import { SettingsModal } from './components/SettingsModal';
 import { StationHeader } from './components/StationHeader';
 import { StationRequestBanner } from './components/StationRequestBanner';
@@ -92,6 +105,8 @@ const FEED_TABS: readonly { id: FeedTab; label: string }[] = [
 ];
 
 export default function App() {
+  const { isInstallable, isInstalled, isIOS, isMobile, isInAppBrowser, install } = usePWAInstall();
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const isModalReplayRef = useRef<boolean>(false);
@@ -120,7 +135,16 @@ export default function App() {
     loadCachedStationRequest()
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isIosTipDismissed, setIsIosTipDismissed] = useState<boolean>(() => loadDismissedIosTip());
+  const [deckSfxEnabled, setDeckSfxEnabled] = useState<boolean>(() => loadDeckSfxEnabled());
+
+  // Push notification state
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermissionState()
+  );
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const [dismissedAlertBanner, setDismissedAlertBanner] = useState(false);
 
   const [isDropModalOpen, setIsDropModalOpen] = useState(false);
   const [composerPromptIndex, setComposerPromptIndex] = useState(0);
@@ -138,14 +162,6 @@ export default function App() {
   const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
 
   const activeDrop = queue[queueIndex] ?? null;
-
-  const isStandalone = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      Boolean((window.navigator as { standalone?: boolean }).standalone)
-    );
-  }, []);
 
   const queueRef = useRef(queue);
   const queueIndexRef = useRef(queueIndex);
@@ -263,9 +279,21 @@ export default function App() {
     [hydrateMemberFromRoster, loadStationData]
   );
 
+  // Check existing browser push subscription & keep it synced to the active family member
+  useEffect(() => {
+    setPushPermission(getNotificationPermissionState());
+    if (!supabaseClient || !memberId) return;
+
+    void getActivePushSubscription().then((sub) => {
+      setIsPushSubscribed(Boolean(sub));
+      if (sub) {
+        void syncExistingPushSubscription(supabaseClient, memberId);
+      }
+    });
+  }, [supabaseClient, memberId]);
+
   useEffect(() => {
     let cancelled = false;
-
     const bootstrap = async () => {
       if (!isSupabaseConfigured()) {
         setIsCheckingInitialPin(false);
@@ -276,9 +304,7 @@ export default function App() {
       if (hashPin) {
         const result = await verifyPinAgainstSupabase(hashPin, { stripHashOnSuccess: true });
         if (!cancelled) {
-          if (!result.ok) {
-            setPinError(result.error ?? 'Wrong family PIN, try again');
-          }
+          if (!result.ok) setPinError(result.error ?? 'Wrong family PIN, try again');
           setIsCheckingInitialPin(false);
         }
         return;
@@ -288,17 +314,13 @@ export default function App() {
       if (savedPin) {
         const result = await verifyPinAgainstSupabase(savedPin);
         if (!cancelled) {
-          if (!result.ok) {
-            clearPin();
-          }
+          if (!result.ok) clearPin();
           setIsCheckingInitialPin(false);
         }
         return;
       }
 
-      if (!cancelled) {
-        setIsCheckingInitialPin(false);
-      }
+      if (!cancelled) setIsCheckingInitialPin(false);
     };
 
     void bootstrap();
@@ -312,9 +334,7 @@ export default function App() {
       const hashPin = parsePinFromHash(window.location.hash);
       if (hashPin) {
         void verifyPinAgainstSupabase(hashPin, { stripHashOnSuccess: true }).then((res) => {
-          if (!res.ok) {
-            setPinError(res.error ?? 'Wrong family PIN, try again');
-          }
+          if (!res.ok) setPinError(res.error ?? 'Wrong family PIN, try again');
         });
       }
     };
@@ -331,10 +351,7 @@ export default function App() {
         const existing = prev[memberId] ?? [];
         if (existing.includes(dropId)) return prev;
         updatedHeardList = [...existing, dropId];
-        const nextMap = {
-          ...prev,
-          [memberId]: updatedHeardList,
-        };
+        const nextMap = { ...prev, [memberId]: updatedHeardList };
         saveHeardMap(nextMap);
         return nextMap;
       });
@@ -361,7 +378,7 @@ export default function App() {
       try {
         absoluteArtUrl = new URL(artPath, window.location.href).href;
       } catch {
-        // Keep fallback
+        // Fallback
       }
 
       try {
@@ -369,7 +386,7 @@ export default function App() {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: phase === 'preview' ? `${drop.title} (30s Preview)` : drop.title,
             artist: drop.artist,
-            album: `DJ: ${djName}`,
+            album: `DadRocks.FM · DJ ${djName}`,
             artwork: [
               {
                 src: absoluteArtUrl,
@@ -380,7 +397,7 @@ export default function App() {
           });
         }
       } catch {
-        // Ignore MediaMetadata edge cases
+        // Ignore
       }
     },
     []
@@ -418,9 +435,7 @@ export default function App() {
       const playPromise = audio.play();
       setIsPlaying(true);
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          setIsPlaying(false);
-        });
+        playPromise.catch(() => setIsPlaying(false));
       }
     },
     [clearTransitionTimer, updateMediaSessionMetadata]
@@ -429,9 +444,7 @@ export default function App() {
   const pausePlayback = useCallback(() => {
     clearTransitionTimer();
     const audio = audioRef.current;
-    if (audio && !audio.paused) {
-      audio.pause();
-    }
+    if (audio && !audio.paused) audio.pause();
     setIsPlaying(false);
     isModalReplayRef.current = false;
     setIsReplayingModalClip(false);
@@ -440,6 +453,7 @@ export default function App() {
   }, [clearTransitionTimer]);
 
   const stopPlayback = useCallback(() => {
+    playDeckClick();
     clearTransitionTimer();
     const audio = audioRef.current;
     if (audio) {
@@ -484,9 +498,7 @@ export default function App() {
           return;
         }
         const audio = audioRef.current;
-        if (audio) {
-          audio.pause();
-        }
+        if (audio) audio.pause();
         setPlaybackPhase('intro');
         setElapsedSec(0);
         setClipDurationSec(0);
@@ -505,10 +517,12 @@ export default function App() {
     const audio = audioRef.current;
 
     if (isPlayingRef.current) {
+      playDeckClick();
       pausePlayback();
       return;
     }
 
+    playTunerSweep();
     const orderedQueue = buildTagWeightedQueue(drops, memberId, currentHeardSet);
     if (orderedQueue.length === 0) return;
 
@@ -523,6 +537,7 @@ export default function App() {
   const handlePlaySingleDrop = useCallback(
     (drop: RadioDrop) => {
       if (!memberId) return;
+      playDeckClick();
       const current = queueRef.current[queueIndexRef.current];
       if (current?.id === drop.id && isPlayingRef.current && !activeReplyIdRef.current) {
         pausePlayback();
@@ -578,6 +593,7 @@ export default function App() {
   );
 
   const handleTogglePlayPause = useCallback(() => {
+    playDeckClick();
     const audio = audioRef.current;
     const current = queueRef.current[queueIndexRef.current];
 
@@ -599,13 +615,12 @@ export default function App() {
       }
     } else {
       const initial = resolveInitialPhaseForDrop(current, playbackModeRef.current);
-      if (initial) {
-        playDropAtPhase(current, initial);
-      }
+      if (initial) playDropAtPhase(current, initial);
     }
   }, [handleTuneIn, pausePlayback, playDropAtPhase]);
 
   const handleNextTrack = useCallback(() => {
+    playDeckClick();
     clearTransitionTimer();
     if (!memberId) return;
 
@@ -681,27 +696,18 @@ export default function App() {
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-
     try {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => {
-        handleTogglePlayPause();
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        pausePlayback();
-      });
-      navigator.mediaSession.setActionHandler('nexttrack', () => {
-        handleNextTrack();
-      });
+      navigator.mediaSession.setActionHandler('play', () => handleTogglePlayPause());
+      navigator.mediaSession.setActionHandler('pause', () => pausePlayback());
+      navigator.mediaSession.setActionHandler('nexttrack', () => handleNextTrack());
     } catch {
       // Ignore browser restrictions
     }
   }, [isPlaying, handleTogglePlayPause, pausePlayback, handleNextTrack]);
 
   useEffect(() => {
-    return () => {
-      clearTransitionTimer();
-    };
+    return () => clearTransitionTimer();
   }, [clearTransitionTimer]);
 
   const handleReplayModalRecording = useCallback(
@@ -730,14 +736,72 @@ export default function App() {
   const handleStopModalReplay = useCallback(() => {
     if (!isModalReplayRef.current) return;
     const audio = audioRef.current;
-    if (audio && !audio.paused) {
-      audio.pause();
-    }
+    if (audio && !audio.paused) audio.pause();
     isModalReplayRef.current = false;
     setIsReplayingModalClip(false);
   }, []);
 
-  const handleCompleteOnboarding = (chosenMember: MemberId, chosenApp: MusicAppId) => {
+  const handleEnablePush = async (targetMemberId?: MemberId) => {
+    const activeId = targetMemberId ?? memberId;
+    if (!supabaseClient || !activeId) return;
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      const res = await subscribeDeviceToPush(supabaseClient, activeId);
+      setPushPermission(getNotificationPermissionState());
+      if (res.ok) {
+        setIsPushSubscribed(true);
+        setPushNotice('Drop alerts are ON for this phone!');
+      } else {
+        setPushNotice(res.error ?? 'Could not turn on alerts.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (!supabaseClient || !memberId) return;
+    const me = getMemberById(members, memberId);
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      const res = await triggerDropPushNotification(supabaseClient, {
+        memberId,
+        djName: me?.name ?? 'Family',
+        trackTitle: 'Signal Check',
+        artistName: 'DadRocks.FM',
+        taggedMemberIds: [memberId],
+        isOriginal: false,
+        testSelf: true,
+      });
+      setPushNotice(
+        res.sent > 0
+          ? 'Test notification sent! Check your banner.'
+          : 'No active device found — try toggling alerts off and on.'
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleChangeNotifyMode = (mode: NotifyMode) => {
+    if (!memberId) return;
+    setPushNotice(null);
+    setMembers((prev) =>
+      prev.map((m) => (m.id === memberId ? { ...m, notifyMode: mode } : m))
+    );
+    if (supabaseClient) {
+      void updateMemberPreferences(supabaseClient, memberId, { notify_mode: mode }).catch(() => {});
+    }
+  };
+
+  const handleCompleteOnboarding = async (
+    chosenMember: MemberId,
+    chosenApp: MusicAppId,
+    chosenNotifyMode?: NotifyMode,
+    enablePushNow?: boolean
+  ) => {
     saveMemberId(chosenMember);
     saveMusicApp(chosenApp);
     setMemberId(chosenMember);
@@ -745,6 +809,8 @@ export default function App() {
 
     const matched = getMemberById(members, chosenMember);
     const mergedHeard = mergeHeardDropIds(matched?.heardDropIds, heardByMember[chosenMember]);
+    const finalNotify = chosenNotifyMode ?? matched?.notifyMode ?? 'all';
+
     setHeardByMember((prev) => {
       const next = { ...prev, [chosenMember]: mergedHeard };
       saveHeardMap(next);
@@ -753,7 +819,7 @@ export default function App() {
     setMembers((prev) =>
       prev.map((m) =>
         m.id === chosenMember
-          ? { ...m, musicApp: chosenApp, heardDropIds: mergedHeard }
+          ? { ...m, musicApp: chosenApp, notifyMode: finalNotify, heardDropIds: mergedHeard }
           : m
       )
     );
@@ -761,8 +827,13 @@ export default function App() {
     if (supabaseClient) {
       void updateMemberPreferences(supabaseClient, chosenMember, {
         music_app: chosenApp,
+        notify_mode: finalNotify,
         heard_drop_ids: mergedHeard,
       }).catch(() => {});
+
+      if (enablePushNow) {
+        await handleEnablePush(chosenMember);
+      }
     }
   };
 
@@ -783,6 +854,9 @@ export default function App() {
         return next;
       });
     }
+    if (supabaseClient) {
+      void syncExistingPushSubscription(supabaseClient, nextMember);
+    }
   };
 
   const handleSelectMusicAppInSettings = (nextApp: MusicAppId) => {
@@ -793,11 +867,20 @@ export default function App() {
         prev.map((m) => (m.id === memberId ? { ...m, musicApp: nextApp } : m))
       );
       if (supabaseClient) {
-        void updateMemberPreferences(supabaseClient, memberId, {
-          music_app: nextApp,
-        }).catch(() => {});
+        void updateMemberPreferences(supabaseClient, memberId, { music_app: nextApp }).catch(
+          () => {}
+        );
       }
     }
+  };
+
+  const handleToggleDeckSfx = () => {
+    setDeckSfxEnabled((prev) => {
+      const next = !prev;
+      saveDeckSfxEnabled(next);
+      if (next) playDeckClick();
+      return next;
+    });
   };
 
   const handleExportArchive = () => {
@@ -829,6 +912,7 @@ export default function App() {
   };
 
   const handleChangePlaybackMode = (mode: PlaybackMode) => {
+    playDeckClick();
     setPlaybackMode(mode);
     playbackModeRef.current = mode;
     savePlaybackMode(mode);
@@ -857,6 +941,7 @@ export default function App() {
   };
 
   const handleOpenDropModal = () => {
+    playDeckClick();
     pausePlayback();
     setComposerPromptIndex((prev) => prev + 1);
     setIsDropModalOpen(true);
@@ -871,6 +956,18 @@ export default function App() {
     setActiveTab('on_air');
     setJustPostedDrop(created);
     setPostShareStatus(null);
+
+    // Notify family members via Web Push (non-blocking)
+    const djName = getMemberById(members, payload.memberId)?.name ?? 'Family';
+    void triggerDropPushNotification(supabaseClient, {
+      memberId: payload.memberId,
+      djName,
+      trackTitle: payload.title,
+      artistName: payload.artist,
+      taggedMemberIds: payload.taggedMemberIds,
+      isOriginal: payload.isOriginal,
+    });
+
     return created;
   };
 
@@ -885,12 +982,8 @@ export default function App() {
     if (!supabaseClient || drop.djMemberId !== memberId) return;
     await deleteDropInSupabase(supabaseClient, drop);
     setDrops((prev) => prev.filter((d) => d.id !== drop.id));
-    if (activeDrop?.id === drop.id) {
-      stopPlayback();
-    }
-    if (justPostedDrop?.id === drop.id) {
-      setJustPostedDrop(null);
-    }
+    if (activeDrop?.id === drop.id) stopPlayback();
+    if (justPostedDrop?.id === drop.id) setJustPostedDrop(null);
   };
 
   const handleToggleReaction = async (drop: RadioDrop, reaction: ReactionLabel) => {
@@ -900,15 +993,9 @@ export default function App() {
       prev.map((item) => {
         if (item.id !== drop.id) return item;
         if (result.action === 'removed') {
-          return {
-            ...item,
-            replies: item.replies.filter((r) => r.id !== result.replyId),
-          };
+          return { ...item, replies: item.replies.filter((r) => r.id !== result.replyId) };
         }
-        return {
-          ...item,
-          replies: [...item.replies, result.reply],
-        };
+        return { ...item, replies: [...item.replies, result.reply] };
       })
     );
   };
@@ -929,9 +1016,7 @@ export default function App() {
     });
     setDrops((prev) =>
       prev.map((item) =>
-        item.id === drop.id
-          ? { ...item, replies: [...item.replies, createdReply] }
-          : item
+        item.id === drop.id ? { ...item, replies: [...item.replies, createdReply] } : item
       )
     );
   };
@@ -960,9 +1045,7 @@ export default function App() {
       onTimeUpdate={() => {
         if (isModalReplayRef.current || activeReplyIdRef.current) return;
         const audio = audioRef.current;
-        if (audio) {
-          setElapsedSec(audio.currentTime);
-        }
+        if (audio) setElapsedSec(audio.currentTime);
       }}
       onLoadedMetadata={() => {
         if (isModalReplayRef.current || activeReplyIdRef.current) return;
@@ -972,15 +1055,11 @@ export default function App() {
         }
       }}
       onPlay={() => {
-        if (!isModalReplayRef.current && !activeReplyIdRef.current) {
-          setIsPlaying(true);
-        }
+        if (!isModalReplayRef.current && !activeReplyIdRef.current) setIsPlaying(true);
       }}
       onPause={() => {
         if (isModalReplayRef.current || activeReplyIdRef.current) return;
-        if (playbackPhaseRef.current !== 'transition') {
-          setIsPlaying(false);
-        }
+        if (playbackPhaseRef.current !== 'transition') setIsPlaying(false);
       }}
       onEnded={handleAudioEnded}
       onError={() => {
@@ -999,6 +1078,22 @@ export default function App() {
     />
   );
 
+  // Gate 0: Mandatory Mobile PWA Install Gate (ensures full-screen stereo + iOS Push support)
+  if (isMobile && !isInstalled) {
+    return (
+      <>
+        {persistentAudioElement}
+        <PWAInstallGate
+          isIOS={isIOS}
+          isInstallable={isInstallable}
+          isInAppBrowser={isInAppBrowser}
+          onInstall={install}
+        />
+      </>
+    );
+  }
+
+  // Gate 1: PIN Keypad Lock Screen
   const isUnlocked = Boolean(activePin && supabaseClient && members.length > 0);
   if (!isUnlocked) {
     return (
@@ -1014,16 +1109,19 @@ export default function App() {
     );
   }
 
+  // Gate 2: Family Roster, Music App & Quick Alert Preference
   const currentMember = getMemberById(members, memberId);
   const currentMusicApp = getMusicAppById(musicAppId);
 
   if (!currentMember || !musicAppId || !currentMusicApp) {
+    const canPromptPush = isPushSupported() && isPushConfigured() && pushPermission === 'default';
     return (
       <>
         {persistentAudioElement}
         <OnboardingSetup
           members={members}
           initialMemberId={currentMember?.id ?? null}
+          canPromptPush={canPromptPush}
           onComplete={handleCompleteOnboarding}
         />
         <OfflineIndicator />
@@ -1031,6 +1129,8 @@ export default function App() {
     );
   }
 
+  // Gate 3: Main Stereo Radio Screen
+  const currentNotifyMode: NotifyMode = currentMember.notifyMode ?? 'all';
   const { unheardTotal, unheardPickedForYou } = getUnheardStats(
     drops,
     currentMember.id,
@@ -1038,7 +1138,13 @@ export default function App() {
   );
   const visibleDrops = filterDropsByTab(drops, activeTab, currentMember.id);
   const vaultedCount = drops.filter((d) => d.inVault).length;
-  const showIosHomeTip = currentHeardSet.size >= 1 && !isIosTipDismissed && !isStandalone;
+  const showEnableAlertsBanner =
+    !dismissedAlertBanner &&
+    isPushSupported() &&
+    isPushConfigured() &&
+    !isPushSubscribed &&
+    currentNotifyMode !== 'none' &&
+    pushPermission !== 'denied';
 
   const tabCounts: Record<FeedTab, number> = {
     on_air: filterDropsByTab(drops, 'on_air', currentMember.id).length,
@@ -1053,11 +1159,47 @@ export default function App() {
       <StationHeader
         currentMember={currentMember}
         currentApp={currentMusicApp}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        isPlaying={isPlaying}
+        isPushSubscribed={isPushSubscribed}
+        notifyMode={currentNotifyMode}
+        onOpenSettings={() => {
+          setPushNotice(null);
+          setIsSettingsOpen(true);
+        }}
       />
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 pt-5 sm:space-y-6 sm:px-6 sm:pt-7">
-        {/* Post-Publish "Share to Family Chat" Callout */}
+        {/* One-Tap Drop Alerts Banner (shown until enabled or dismissed) */}
+        {showEnableAlertsBanner && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/[0.11] px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BellRing className="h-4 w-4 shrink-0 text-amber-300" />
+              <p className="text-xs font-medium text-[#F6EFE1]">
+                Turn on drop alerts so you know when the family adds a song.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void handleEnablePush()}
+                className="tactile-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#14110E] hover:bg-amber-400 disabled:opacity-50"
+              >
+                {pushBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Turn On'}
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss alert reminder"
+                onClick={() => setDismissedAlertBanner(true)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#B7AEA0] hover:bg-white/5 hover:text-[#F6EFE1]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Post-Publish Share Banner */}
         {justPostedDrop && (
           <section
             aria-label="Share your new drop"
@@ -1068,7 +1210,7 @@ export default function App() {
                 &ldquo;{justPostedDrop.title}&rdquo; is now On Air!
               </p>
               <p className="mt-0.5 text-xs text-amber-200/80">
-                Send a quick invite link so the family can tune right in.
+                Family push alerts sent — or share a direct invite link to group chat.
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -1076,13 +1218,10 @@ export default function App() {
                 type="button"
                 onClick={async () => {
                   const method = await handleShareDrop(justPostedDrop);
-                  if (method === 'clipboard') {
-                    setPostShareStatus('Copied family chat invite!');
-                  } else if (method === 'native') {
-                    setPostShareStatus('Shared to Family Chat!');
-                  }
+                  if (method === 'clipboard') setPostShareStatus('Copied invite!');
+                  else if (method === 'native') setPostShareStatus('Shared!');
                 }}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-[#111113] transition-colors hover:bg-amber-400"
+                className="tactile-btn inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-[#14110E] hover:bg-amber-400"
               >
                 {postShareStatus ? (
                   <>
@@ -1100,7 +1239,7 @@ export default function App() {
                 type="button"
                 onClick={() => setJustPostedDrop(null)}
                 aria-label="Dismiss share banner"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-amber-200/80 hover:bg-white/10 hover:text-white"
+                className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl text-amber-200/80 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1108,18 +1247,20 @@ export default function App() {
           </section>
         )}
 
-        {/* Dad's Live Station Request Banner */}
+        {/* Dad's Live Studio Request Line */}
         <StationRequestBanner
           request={stationRequest}
           isDad={currentMember.id === 'dad'}
           onSaveRequest={handleSaveStationRequest}
         />
 
-        {/* Hero Player Card */}
+        {/* 1976 Analog Receiver & Spinning Cassette Deck */}
         <HeroPlayerCard
           members={members}
           currentMemberId={currentMember.id}
           musicApp={currentMusicApp}
+          drops={drops}
+          heardSet={currentHeardSet}
           unheardTotal={unheardTotal}
           unheardPickedForYou={unheardPickedForYou}
           playbackMode={playbackMode}
@@ -1135,38 +1276,16 @@ export default function App() {
           onTogglePlayPause={handleTogglePlayPause}
           onNextTrack={handleNextTrack}
           onStop={stopPlayback}
+          onPlayDrop={handlePlaySingleDrop}
           onOpenExternalSong={pausePlayback}
         />
 
-        {/* Subtle 1-Line iPhone Home Screen Tip (only after >= 1 listen) */}
-        {showIosHomeTip && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F5F3EE]/10 bg-[#17171B] px-3.5 py-2.5 text-xs text-[#C5BEB2]">
-            <div className="flex items-center gap-2 min-w-0">
-              <Smartphone className="h-4 w-4 shrink-0 text-amber-400" />
-              <span className="truncate">
-                iPhone tip: Tap <strong>Share → Add to Home Screen</strong> for 1-tap access.
-              </span>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss Home Screen tip"
-              onClick={() => {
-                saveDismissedIosTip();
-                setIsIosTipDismissed(true);
-              }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#9E988E] hover:bg-white/5 hover:text-[#F5F3EE]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* 3 Clean Feed Tabs */}
+        {/* Feed Selector */}
         <section aria-label="Radio drop feed" className="pt-1">
           <div
             role="tablist"
             aria-label="Station feeds"
-            className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#F5F3EE]/8 bg-[#16161A] p-1.5"
+            className="grid grid-cols-3 gap-1.5 rounded-2xl border border-amber-200/10 bg-[#15120F] p-1.5"
           >
             {FEED_TABS.map((tab) => {
               const selected = activeTab === tab.id;
@@ -1176,17 +1295,20 @@ export default function App() {
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    playDeckClick();
+                    setActiveTab(tab.id);
+                  }}
                   className={`flex min-h-[46px] items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition-all sm:gap-1.5 sm:px-2.5 sm:text-sm ${
                     selected
-                      ? 'bg-amber-500 text-[#111113] shadow-sm'
-                      : 'text-[#A39E93] hover:bg-white/[0.04] hover:text-[#F5F3EE]'
+                      ? 'bg-amber-500 text-[#14110E] shadow-sm'
+                      : 'text-[#B2A898] hover:bg-white/[0.04] hover:text-[#F6EFE1]'
                   }`}
                 >
                   <span className="whitespace-nowrap">{tab.label}</span>
                   <span
                     className={`font-mono text-[10px] tabular-nums sm:text-[11px] ${
-                      selected ? 'text-[#111113]/75' : 'text-[#757067]'
+                      selected ? 'text-[#14110E]/75' : 'text-[#7F7668]'
                     }`}
                   >
                     {tabCounts[tab.id]}
@@ -1202,7 +1324,7 @@ export default function App() {
               className="cassette-card mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center"
             >
               <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-              <p className="mt-3 text-sm text-[#A39E93]">Tuning into DadRocks.FM…</p>
+              <p className="mt-3 text-sm text-[#B7AEA0]">Tuning into 19.76 FM…</p>
             </div>
           ) : feedError ? (
             <div
@@ -1260,14 +1382,14 @@ export default function App() {
                   <Radio className="h-5 w-5" />
                 )}
               </div>
-              <h2 className="mt-3 font-display text-xl font-semibold text-[#F5F3EE]">
+              <h2 className="mt-3 font-display text-xl font-semibold text-[#F6EFE1]">
                 {activeTab === 'picked_for_me'
                   ? `No drops tagged for ${currentMember.name} yet`
                   : activeTab === 'vault'
                     ? 'The Vault is empty'
                     : 'The airwaves are quiet'}
               </h2>
-              <p className="mt-1.5 max-w-sm text-sm text-[#9E988E]">
+              <p className="mt-1.5 max-w-sm text-sm text-[#A99F8F]">
                 {activeTab === 'picked_for_me'
                   ? 'When someone tags you on a drop, it will show up here and play first in your queue.'
                   : activeTab === 'vault'
@@ -1278,7 +1400,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenDropModal}
-                  className="mt-5 inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-[#111113] transition-colors hover:bg-amber-400"
+                  className="tactile-btn mt-5 inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-[#14110E] hover:bg-amber-400"
                 >
                   <Plus className="h-4 w-4 stroke-[2.5]" />
                   Drop the First Track
@@ -1297,12 +1419,12 @@ export default function App() {
         </section>
       </main>
 
-      {/* Floating Amber "+ Drop a Track" Button */}
+      {/* Floating Tactile "+ Drop a Track" Button */}
       <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 sm:justify-end sm:px-6">
         <button
           type="button"
           onClick={handleOpenDropModal}
-          className="pointer-events-auto flex min-h-[52px] items-center gap-2 whitespace-nowrap rounded-full bg-amber-500 px-6 py-3 text-sm font-bold text-[#111113] shadow-[0_14px_34px_-6px_rgba(245,158,11,0.65)] ring-1 ring-amber-300/60 transition-transform duration-150 hover:bg-amber-400 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+          className="tactile-btn pointer-events-auto flex min-h-[54px] items-center gap-2 whitespace-nowrap rounded-full border border-amber-300/70 bg-gradient-to-b from-amber-400 to-amber-500 px-6 py-3 text-sm font-bold text-[#14110E] shadow-[0_14px_34px_-6px_rgba(245,158,11,0.65)] hover:from-amber-300 hover:to-amber-400"
         >
           <Plus className="h-5 w-5 stroke-[2.5]" />
           <span>Drop a Track</span>
@@ -1329,8 +1451,19 @@ export default function App() {
         members={members}
         currentMemberId={currentMember.id}
         currentMusicApp={currentMusicApp.id}
+        notifyMode={currentNotifyMode}
+        isPushSubscribed={isPushSubscribed}
+        pushPermission={pushPermission}
+        pushConfigured={isPushConfigured()}
+        pushBusy={pushBusy}
+        pushNotice={pushNotice}
+        deckSfxEnabled={deckSfxEnabled}
         onSelectMember={handleSelectMemberInSettings}
         onSelectMusicApp={handleSelectMusicAppInSettings}
+        onChangeNotifyMode={handleChangeNotifyMode}
+        onEnablePush={() => handleEnablePush()}
+        onSendTestPush={handleSendTestPush}
+        onToggleDeckSfx={handleToggleDeckSfx}
         onExportArchive={handleExportArchive}
         onLockStation={handleLockStation}
         onClose={() => setIsSettingsOpen(false)}

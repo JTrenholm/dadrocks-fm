@@ -4,6 +4,7 @@ import {
   REACTION_OPTIONS,
   type DropReply,
   type FamilyMember,
+  type NotifyMode,
   type OriginalTakeTag,
   type RadioDrop,
   type ReactionLabel,
@@ -17,6 +18,7 @@ export interface DbMemberRow {
   avatar_color?: string | null;
   sort_order?: number | null;
   music_app?: string | null;
+  notify_mode?: string | null;
   heard_drop_ids?: string[] | null;
 }
 
@@ -87,6 +89,9 @@ const VALID_ORIGINAL_TAGS = new Set<OriginalTakeTag>([
 export function mapDbMemberToFamilyMember(row: DbMemberRow): FamilyMember {
   const name = (row.name ?? row.display_name ?? row.id).trim() || row.id;
   const isHost = row.id === 'dad';
+  const notifyMode: NotifyMode =
+    row.notify_mode === 'tagged' || row.notify_mode === 'none' ? row.notify_mode : 'all';
+
   return {
     id: row.id,
     name,
@@ -94,6 +99,7 @@ export function mapDbMemberToFamilyMember(row: DbMemberRow): FamilyMember {
     roleLabel: isHost ? 'Station Host' : 'Family DJ',
     initials: computeMemberInitials(name),
     musicApp: isValidMusicAppId(row.music_app) ? row.music_app : null,
+    notifyMode,
     heardDropIds: Array.isArray(row.heard_drop_ids)
       ? row.heard_drop_ids.filter((id): id is string => typeof id === 'string')
       : [],
@@ -214,13 +220,9 @@ export function buildAudioStoragePath(
 
 export function collectDropStoragePaths(drop: RadioDrop): string[] {
   const paths: string[] = [];
-  if (drop.introAudioPath) {
-    paths.push(drop.introAudioPath);
-  }
+  if (drop.introAudioPath) paths.push(drop.introAudioPath);
   for (const reply of drop.replies) {
-    if (reply.audioPath) {
-      paths.push(reply.audioPath);
-    }
+    if (reply.audioPath) paths.push(reply.audioPath);
   }
   return paths;
 }
@@ -243,11 +245,7 @@ export function mergeHeardDropIds(
   localIds: readonly string[] | null | undefined
 ): string[] {
   const merged = new Set<string>();
-  for (const id of remoteIds ?? []) {
-    if (id) merged.add(id);
-  }
-  for (const id of localIds ?? []) {
-    if (id) merged.add(id);
-  }
+  for (const id of remoteIds ?? []) if (id) merged.add(id);
+  for (const id of localIds ?? []) if (id) merged.add(id);
   return Array.from(merged);
 }

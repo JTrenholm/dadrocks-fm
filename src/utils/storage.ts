@@ -9,6 +9,7 @@ const KEYS = {
   PLAYBACK_MODE: 'dadrocks_playback_mode',
   STATION_REQUEST: 'dadrocks_station_request',
   DISMISSED_IOS_TIP: 'dadrocks_dismissed_ios_tip',
+  DECK_SFX: 'dadrocks_deck_sfx',
 } as const;
 
 function safeGet(key: string): string | null {
@@ -40,44 +41,30 @@ export function loadSavedPin(): string | null {
   return pin && /^\d{4}$/.test(pin) ? pin : null;
 }
 
-export function savePin(pin: string): void {
-  safeSet(KEYS.PIN, pin);
-}
-
-export function clearPin(): void {
-  safeRemove(KEYS.PIN);
-}
+export function savePin(pin: string): void { safeSet(KEYS.PIN, pin); }
+export function clearPin(): void { safeRemove(KEYS.PIN); }
 
 export function loadSavedMemberId(): MemberId | null {
   const raw = safeGet(KEYS.MEMBER_ID)?.trim() ?? null;
   return raw && raw.length > 0 ? raw : null;
 }
 
-export function saveMemberId(memberId: MemberId): void {
-  safeSet(KEYS.MEMBER_ID, memberId);
-}
-
-export function clearMemberId(): void {
-  safeRemove(KEYS.MEMBER_ID);
-}
+export function saveMemberId(memberId: MemberId): void { safeSet(KEYS.MEMBER_ID, memberId); }
+export function clearMemberId(): void { safeRemove(KEYS.MEMBER_ID); }
 
 export function loadSavedMusicApp(): MusicAppId | null {
   const raw = safeGet(KEYS.MUSIC_APP);
   return isValidMusicAppId(raw) ? raw : null;
 }
 
-export function saveMusicApp(app: MusicAppId): void {
-  safeSet(KEYS.MUSIC_APP, app);
-}
+export function saveMusicApp(app: MusicAppId): void { safeSet(KEYS.MUSIC_APP, app); }
 
 export function loadPlaybackMode(): PlaybackMode {
   const raw = safeGet(KEYS.PLAYBACK_MODE);
   return raw === 'intros_only' ? 'intros_only' : 'full_radio';
 }
 
-export function savePlaybackMode(mode: PlaybackMode): void {
-  safeSet(KEYS.PLAYBACK_MODE, mode);
-}
+export function savePlaybackMode(mode: PlaybackMode): void { safeSet(KEYS.PLAYBACK_MODE, mode); }
 
 export function loadHeardMap(): Record<string, string[]> {
   const raw = safeGet(KEYS.HEARD_BY_MEMBER);
@@ -113,10 +100,13 @@ export function saveStationRequest(request: StationRequest | null): void {
   safeSet(KEYS.STATION_REQUEST, request ? JSON.stringify(request) : 'null');
 }
 
-export function loadDismissedIosTip(): boolean {
-  return safeGet(KEYS.DISMISSED_IOS_TIP) === '1';
+export function loadDismissedIosTip(): boolean { return safeGet(KEYS.DISMISSED_IOS_TIP) === '1'; }
+export function saveDismissedIosTip(): void { safeSet(KEYS.DISMISSED_IOS_TIP, '1'); }
+
+export function loadDeckSfxEnabled(): boolean {
+  return safeGet(KEYS.DECK_SFX) !== '0';
 }
 
-export function saveDismissedIosTip(): void {
-  safeSet(KEYS.DISMISSED_IOS_TIP, '1');
+export function saveDeckSfxEnabled(enabled: boolean): void {
+  safeSet(KEYS.DECK_SFX, enabled ? '1' : '0');
 }

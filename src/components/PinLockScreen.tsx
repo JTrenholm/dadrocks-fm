@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Delete, Loader2, Lock, Radio } from 'lucide-react';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { playDeckClick } from '../utils/analogSfx';
 
 interface PinLockScreenProps {
   initialError?: string | null;
@@ -56,6 +57,7 @@ export function PinLockScreen({
   const submitDigit = useCallback(
     (digit: string) => {
       if (isVerifying || isCheckingInitialPin || !supabaseReady) return;
+      playDeckClick();
       setError(null);
       setDigits((prev) => {
         if (prev.length >= 4) return prev;
@@ -99,23 +101,24 @@ export function PinLockScreen({
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center px-5 py-8">
-      <div className="cassette-card w-full max-w-md rounded-3xl p-6 sm:p-8">
-        {/* Station Identity */}
+      <div className="receiver-chassis w-full max-w-md rounded-3xl p-6 sm:p-7">
+        <div className="tuner-glass mb-5 flex items-center justify-between rounded-xl px-3.5 py-2 font-mono text-[11px]">
+          <span className="flex items-center gap-2 text-amber-300">
+            <span className="h-2 w-2 rounded-full bg-amber-400 animate-on-air-glow" />
+            19.76 FM
+          </span>
+          <span className="tracking-widest text-[#9C9283]">PRIVATE FAMILY DIAL</span>
+        </div>
+
         <div className="flex flex-col items-center text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/12 text-amber-300">
             <Radio className="h-7 w-7" />
           </div>
-          <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-on-air-glow"
-            />
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-[#F5F3EE]">
-              DadRocks.FM
-            </h1>
-          </div>
-          <p className="mt-2 text-sm text-[#A39E93]">
-            Private family radio. Enter the 4-digit station PIN to tune in.
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-[#F6EFE1]">
+            DadRocks.FM
+          </h1>
+          <p className="mt-1.5 text-sm text-[#B7AEA0]">
+            Enter the 4-digit family passkey to unlock the stereo.
           </p>
         </div>
 
@@ -126,18 +129,17 @@ export function PinLockScreen({
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <span>
-              Connect Supabase by setting <code className="font-mono text-amber-100">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono text-amber-100">VITE_SUPABASE_ANON_KEY</code> in your environment secrets.
+              Set <code className="font-mono text-amber-100">VITE_SUPABASE_URL</code> and{' '}
+              <code className="font-mono text-amber-100">VITE_SUPABASE_ANON_KEY</code> in your secrets.
             </span>
           </div>
         )}
 
-        {/* 4-Digit Analog Indicator Window */}
         <div
           className={`cassette-window mt-6 rounded-2xl px-6 py-5 ${isShaking ? 'animate-pin-shake' : ''}`}
           aria-live="polite"
         >
-          <div className="flex items-center justify-center gap-4">
+          <div className="flex items-center justify-center gap-3.5">
             {[0, 1, 2, 3].map((slotIndex) => {
               const filled = slotIndex < digits.length;
               return (
@@ -146,8 +148,8 @@ export function PinLockScreen({
                   aria-label={`PIN digit ${slotIndex + 1} ${filled ? 'entered' : 'empty'}`}
                   className={`flex h-12 w-12 items-center justify-center rounded-xl border font-mono text-xl tabular-nums transition-all duration-150 ${
                     filled
-                      ? 'border-amber-400/70 bg-amber-500/15 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
-                      : 'border-[#F5F3EE]/10 bg-[#141417] text-[#5C5852]'
+                      ? 'border-amber-400/75 bg-amber-500/18 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
+                      : 'border-amber-200/10 bg-[#100E0C] text-[#5C5449]'
                   }`}
                 >
                   {filled ? '•' : ''}
@@ -159,23 +161,22 @@ export function PinLockScreen({
             {busy ? (
               <p className="flex items-center justify-center gap-2 text-xs font-medium text-amber-300">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Checking family station PIN…</span>
+                <span>Locking onto 19.76 FM…</span>
               </p>
             ) : error ? (
               <p role="alert" className="text-xs font-medium text-amber-400">
                 {error}
               </p>
             ) : (
-              <p className="flex items-center justify-center gap-1.5 text-xs text-[#8A847A]">
+              <p className="flex items-center justify-center gap-1.5 font-mono text-[11px] text-[#8F8576]">
                 <Lock className="h-3.5 w-3.5 text-amber-500/70" />
-                <span>4-digit family passkey</span>
+                <span>4-DIGIT STATION PASSKEY</span>
               </p>
             )}
           </div>
         </div>
 
-        {/* Big Thumb-Friendly Numeric Keypad */}
-        <div className="mt-6 grid grid-cols-3 gap-3" role="group" aria-label="Station PIN keypad">
+        <div className="mt-5 grid grid-cols-3 gap-2.5" role="group" aria-label="Station PIN keypad">
           {KEYPAD_ROWS.flat().map((num) => (
             <button
               key={num}
@@ -183,7 +184,7 @@ export function PinLockScreen({
               disabled={busy || !supabaseReady}
               onClick={() => submitDigit(num)}
               aria-label={`Digit ${num}`}
-              className="flex min-h-[60px] items-center justify-center rounded-2xl border border-[#F5F3EE]/10 bg-[#202026] font-mono text-2xl font-medium tabular-nums text-[#F5F3EE] shadow-sm transition-all duration-150 hover:border-amber-500/40 hover:bg-[#27272E] active:scale-[0.96] active:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              className="tactile-btn flex min-h-[58px] items-center justify-center rounded-2xl border border-amber-200/12 bg-[#231E19] font-mono text-2xl font-semibold tabular-nums text-[#F6EFE1] hover:border-amber-400/45 hover:bg-[#2C251F] disabled:opacity-50"
             >
               {num}
             </button>
@@ -194,7 +195,7 @@ export function PinLockScreen({
             disabled={busy || !supabaseReady}
             onClick={handleClear}
             aria-label="Clear PIN"
-            className="flex min-h-[60px] items-center justify-center rounded-2xl border border-[#F5F3EE]/8 bg-[#18181C] text-sm font-medium text-[#A39E93] transition-colors duration-150 hover:border-[#F5F3EE]/20 hover:text-[#F5F3EE] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="tactile-btn flex min-h-[58px] items-center justify-center rounded-2xl border border-amber-200/8 bg-[#191511] text-sm font-medium text-[#A99F8F] hover:text-[#F6EFE1] disabled:opacity-50"
           >
             Clear
           </button>
@@ -204,7 +205,7 @@ export function PinLockScreen({
             disabled={busy || !supabaseReady}
             onClick={() => submitDigit('0')}
             aria-label="Digit 0"
-            className="flex min-h-[60px] items-center justify-center rounded-2xl border border-[#F5F3EE]/10 bg-[#202026] font-mono text-2xl font-medium tabular-nums text-[#F5F3EE] shadow-sm transition-all duration-150 hover:border-amber-500/40 hover:bg-[#27272E] active:scale-[0.96] active:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="tactile-btn flex min-h-[58px] items-center justify-center rounded-2xl border border-amber-200/12 bg-[#231E19] font-mono text-2xl font-semibold tabular-nums text-[#F6EFE1] hover:border-amber-400/45 hover:bg-[#2C251F] disabled:opacity-50"
           >
             0
           </button>
@@ -214,7 +215,7 @@ export function PinLockScreen({
             disabled={busy || !supabaseReady}
             onClick={handleBackspace}
             aria-label="Delete last digit"
-            className="flex min-h-[60px] items-center justify-center rounded-2xl border border-[#F5F3EE]/8 bg-[#18181C] text-[#A39E93] transition-colors duration-150 hover:border-[#F5F3EE]/20 hover:text-[#F5F3EE] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="tactile-btn flex min-h-[58px] items-center justify-center rounded-2xl border border-amber-200/8 bg-[#191511] text-[#A99F8F] hover:text-[#F6EFE1] disabled:opacity-50"
           >
             <Delete className="h-5 w-5" />
           </button>
