@@ -41,12 +41,15 @@ interface DropCardProps {
   currentMember: FamilyMember;
   musicApp: MusicAppOption;
   vaultedCount: number;
+  majorityThreshold: number;
   isPlayingThisDrop: boolean;
   activeReplyId: string | null;
   isHeard: boolean;
   onPlayDrop: (drop: RadioDrop) => void;
   onOpenExternalSong: () => void;
-  onToggleVault: (drop: RadioDrop) => Promise<void>;
+  onVoteVault: (
+    drop: RadioDrop
+  ) => Promise<{ thresholdReached?: boolean; newVaultState?: boolean; vaultFull?: boolean } | void>;
   onDeleteDrop: (drop: RadioDrop) => Promise<void>;
   onToggleReaction: (drop: RadioDrop, reaction: ReactionLabel) => Promise<void>;
   onSubmitVoiceReply: (
@@ -57,6 +60,7 @@ interface DropCardProps {
   ) => Promise<void>;
   onPlayVoiceReply: (reply: DropReply) => void;
   onShareDrop: (drop: RadioDrop) => Promise<'native' | 'clipboard' | 'cancelled'>;
+  onCollapseRow?: () => void;
 }
 
 function formatPickedForNames(
@@ -79,17 +83,19 @@ export function DropCard({
   currentMember,
   musicApp,
   vaultedCount,
+  majorityThreshold,
   isPlayingThisDrop,
   activeReplyId,
   isHeard,
   onPlayDrop,
   onOpenExternalSong,
-  onToggleVault,
+  onVoteVault,
   onDeleteDrop,
   onToggleReaction,
   onSubmitVoiceReply,
   onPlayVoiceReply,
   onShareDrop,
+  onCollapseRow,
 }: DropCardProps) {
   const [isEmbedOpen, setIsEmbedOpen] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
@@ -134,10 +140,12 @@ export function DropCard({
   const pickedForNames = formatPickedForNames(members, drop.taggedMemberIds);
   const isLastCall = !drop.inVault && typeof drop.daysLeft === 'number' && drop.daysLeft <= 3;
   const isOwnDrop = drop.djMemberId === currentMember.id;
-  const isDad = currentMember.id === 'dad';
   const voiceReplies = drop.replies.filter((reply) => Boolean(reply.audioUrl));
 
-  // Merge standard reactions with any custom stamps family members left on this drop
+  const targetVoteType: 'vault' | 'unvault' = drop.inVault ? 'unvault' : 'vault';
+  const relevantVotes = (drop.vaultVotes ?? []).filter((v) => v.voteType === targetVoteType);
+  const hasVoted = relevantVotes.some((v) => v.memberId === currentMember.id);
+
   const customReactions = Array.from(
     new Set(
       drop.replies
@@ -147,19 +155,28 @@ export function DropCard({
   );
   const allReactions = [...REACTION_OPTIONS, ...customReactions];
 
-  const handleVaultClick = async () => {
+  const handleVaultVoteClick = async () => {
     setVaultNotice(null);
-    if (!drop.inVault && vaultedCount >= MAX_VAULTED_DROPS) {
+    if (!drop.inVault && !hasVoted && vaultedCount >= MAX_VAULTED_DROPS) {
       setVaultNotice(
-        `The Vault is full (${MAX_VAULTED_DROPS}/${MAX_VAULTED_DROPS}). Un-vault one first.`
+        `The Vault is full (${MAX_VAULTED_DROPS}/${MAX_VAULTED_DROPS}). Vote to un-vault another track first.`
       );
       return;
     }
     setVaultBusy(true);
     try {
-      await onToggleVault(drop);
+      const res = await onVoteVault(drop);
+      if (res?.vaultFull) {
+        setVaultNotice(`The Vault is full (${MAX_VAULTED_DROPS}/${MAX_VAULTED_DROPS}).`);
+      } else if (res?.thresholdReached) {
+        setVaultNotice(
+          res.newVaultState
+            ? `Majority reached (${majorityThreshold}/${members.length}) — locked in The Vault!`
+            : `Majority reached (${majorityThreshold}/${members.length}) — returned to On Air.`
+        );
+      }
     } catch {
-      setVaultNotice('Could not update Vault right now.');
+      setVaultNotice('Could not record your vote right now.');
     } finally {
       setVaultBusy(false);
     }
@@ -302,7 +319,7 @@ export function DropCard({
           <span className="shrink-0">{formatRelativeTime(drop.createdAt)}</span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           {drop.inVault ? (
             <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]">
               <Lock className="h-2.5 w-2.5" />
@@ -323,6 +340,17 @@ export function DropCard({
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
               New
             </span>
+          )}
+
+          {onCollapseRow && (
+            <button
+              type="button"
+              onClick={onCollapseRow}
+              aria-label="Collapse to compact row"
+              className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
       </div>
@@ -410,33 +438,41 @@ export function DropCard({
             </a>
           </div>
 
+          {/* Dynamic Majority Vault / Un-vault Voting + Share + Delete */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {!drop.inVault ? (
-                <button
-                  type="button"
-                  disabled={vaultBusy}
-                  onClick={() => void handleVaultClick()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)] disabled:opacity-50"
-                >
-                  {vaultBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Lock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-                  )}
-                  Lock in Vault
-                </button>
-              ) : isDad ? (
-                <button
-                  type="button"
-                  disabled={vaultBusy}
-                  onClick={() => void handleVaultClick()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent-text)] disabled:opacity-50"
-                >
-                  {vaultBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
-                  Un-vault
-                </button>
-              ) : null}
+              <button
+                type="button"
+                disabled={vaultBusy}
+                aria-pressed={hasVoted}
+                onClick={() => void handleVaultVoteClick()}
+                title={`Majority rules: ${majorityThreshold} of ${members.length} family votes`}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  hasVoted
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]'
+                }`}
+              >
+                {vaultBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : drop.inVault ? (
+                  <Unlock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                )}
+                <span>
+                  {drop.inVault
+                    ? hasVoted
+                      ? 'Voted Un-vault'
+                      : 'Vote Un-vault'
+                    : hasVoted
+                      ? 'Voted Vault'
+                      : 'Vote to Vault'}
+                </span>
+                <span className="font-mono text-[10.5px] tabular-nums opacity-85">
+                  {relevantVotes.length}/{majorityThreshold}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -498,7 +534,7 @@ export function DropCard({
             </p>
           )}
 
-          {/* Reactions + Custom Stamp + 15s Voice Reply */}
+          {/* Reactions: That Vocal, Added to Playlist, Made my Day, Custom + */}
           <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {allReactions.map((reaction) => {
@@ -536,8 +572,8 @@ export function DropCard({
                   aria-label="Add custom reaction"
                   className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-dashed border-[var(--border-strong)] bg-transparent px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
                   <span>Custom</span>
+                  <Plus className="h-3.5 w-3.5" />
                 </button>
               )}
 
@@ -579,7 +615,7 @@ export function DropCard({
                   value={customDraft}
                   onChange={(e) => setCustomDraft(e.target.value)}
                   maxLength={MAX_CUSTOM_REACTION_LENGTH}
-                  placeholder="2–3 word stamp (e.g. Core memory)"
+                  placeholder="2–3 word stamp (e.g. Windows down)"
                   autoFocus
                   className="min-h-[36px] flex-1 rounded-lg border border-[var(--accent-border)] bg-[var(--surface-inset)] px-3 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />

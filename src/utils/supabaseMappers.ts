@@ -7,6 +7,7 @@ import {
   type OriginalTakeTag,
   type RadioDrop,
   type StationRequest,
+  type VaultVote,
 } from '../types/radio';
 
 export interface DbMemberRow {
@@ -39,6 +40,14 @@ export interface DbReplyRow {
   audio_path?: string | null;
   audio_url?: string | null;
   duration_sec?: number | null;
+  created_at?: string | null;
+}
+
+export interface DbVaultVoteRow {
+  id: string;
+  drop_id: string;
+  member_id: string;
+  vote_type: string;
   created_at?: string | null;
 }
 
@@ -75,6 +84,7 @@ export interface DbDropRow {
   expires_at?: string | null;
   created_at?: string | null;
   replies?: DbReplyRow[] | null;
+  vault_votes?: DbVaultVoteRow[] | null;
 }
 
 const VALID_GENRES = new Set<RadioDrop['genre']>(['Emo', 'Indie', 'Country', 'Rock', 'Original']);
@@ -133,6 +143,16 @@ export function mapDbReplyToDropReply(row: DbReplyRow): DropReply {
   };
 }
 
+export function mapDbVaultVote(row: DbVaultVoteRow): VaultVote {
+  return {
+    id: row.id,
+    dropId: row.drop_id,
+    memberId: row.member_id,
+    voteType: row.vote_type === 'unvault' ? 'unvault' : 'vault',
+    createdAt: row.created_at ?? new Date().toISOString(),
+  };
+}
+
 export function computeDaysLeft(
   expiresAt: string | null | undefined,
   inVault: boolean,
@@ -166,6 +186,10 @@ export function mapDbDropToRadioDrop(row: DbDropRow, nowMs: number = Date.now())
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
     : [];
 
+  const vaultVotes = Array.isArray(row.vault_votes)
+    ? row.vault_votes.map(mapDbVaultVote)
+    : [];
+
   return {
     id: row.id,
     title: (row.track_title ?? row.title ?? 'Untitled Track').trim(),
@@ -195,6 +219,7 @@ export function mapDbDropToRadioDrop(row: DbDropRow, nowMs: number = Date.now())
     spotifyUrl: row.spotify_url ?? undefined,
     youtubeVideoId: row.youtube_video_id ?? undefined,
     replies,
+    vaultVotes,
   };
 }
 

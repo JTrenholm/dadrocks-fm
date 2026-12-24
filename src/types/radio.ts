@@ -25,16 +25,19 @@ export type OriginalTakeTag = 'Vocals / Guitar' | 'Vocals' | 'Guitar' | 'Poem';
 export type ReactionLabel = string;
 
 export const REACTION_OPTIONS: readonly string[] = [
-  'Windows down',
-  'That riff',
-  'Added to playlist',
-  'Made my day',
+  'That Vocal',
+  'Added to Playlist',
+  'Made my Day',
 ] as const;
 
 export const MAX_VAULTED_DROPS = 250;
 export const DAILY_DROP_LIMIT = 3;
 export const VOICE_REPLY_MAX_SECONDS = 15;
 export const MAX_CUSTOM_REACTION_LENGTH = 24;
+
+export function getVaultMajorityThreshold(memberCount: number): number {
+  return Math.max(1, Math.floor(memberCount / 2) + 1);
+}
 
 export interface FamilyMember {
   id: MemberId;

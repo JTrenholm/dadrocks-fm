@@ -3,12 +3,19 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BellRing,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
   ExternalLink,
+  KeyRound,
+  ListMusic,
   Loader2,
   Lock,
   Mic,
   Radio,
   RefreshCw,
+  Search,
   Share2,
   Sparkles,
   X,
@@ -22,14 +29,15 @@ import { getThemePresetById, type ThemeId } from './data/themes';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { createPinSupabaseClient, isSupabaseConfigured } from './lib/supabase';
 import {
+  addFamilyMemberInSupabase,
   createDropInSupabase,
   createVoiceReplyInSupabase,
   deleteDropInSupabase,
   fetchActiveAndVaultedDrops,
   fetchMembersForPin,
   fetchStationRequest,
-  setDropVaultStatus,
   toggleReactionReply,
+  toggleVaultVoteInSupabase,
   triggerDropPushNotification,
   updateMemberPreferences,
   updateStationRequestInSupabase,
@@ -38,6 +46,7 @@ import {
 import {
   DAILY_DROP_LIMIT,
   MAX_VAULTED_DROPS,
+  getVaultMajorityThreshold,
   type DropReply,
   type FamilyMember,
   type FeedTab,
@@ -57,6 +66,12 @@ import {
   resolveOnEndedTransition,
 } from './utils/playerState';
 import {
+  buildCsvTracklist,
+  buildPlainTextTracklist,
+  buildYouTubePlaylistUrl,
+  downloadTextFile,
+} from './utils/playlistExport';
+import {
   buildOpenInChromeIntentUrl,
   getActivePushSubscription,
   getNotificationPermissionState,
@@ -75,6 +90,7 @@ import { buildFamilySharePayload, shareToFamilyChat } from './utils/share';
 import {
   clearMemberId,
   clearPin,
+  clearVerifiedMemberPin,
   loadCachedStationRequest,
   loadDeckSfxEnabled,
   loadHeardMap,
@@ -84,6 +100,7 @@ import {
   loadSavedMusicApp,
   loadSavedPin,
   loadSavedTheme,
+  loadVerifiedMemberPins,
   saveDeckSfxEnabled,
   saveHeardMap,
   saveLoopEnabled,
@@ -93,9 +110,11 @@ import {
   savePlaybackMode,
   saveStationRequest,
   saveTheme,
+  saveVerifiedMemberPin,
 } from './utils/storage';
 import { mergeHeardDropIds } from './utils/supabaseMappers';
 import { SILENT_UNLOCK_WAV_DATA_URI } from './utils/wavGenerator';
+import { CompactDropRow } from './components/CompactDropRow';
 import { DropCard } from './components/DropCard';
 import { DropTrackModal } from './components/DropTrackModal';
 import { HeroPlayerCard } from './components/HeroPlayerCard';
@@ -113,6 +132,7 @@ const FEED_TABS: readonly { id: FeedTab; label: string }[] = [
   { id: 'vault', label: 'The Vault' },
 ];
 
+const FEATURED_CARD_COUNT = 6;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 function extractPinFromLocation(): string | null {
@@ -121,6 +141,21 @@ function extractPinFromLocation(): string | null {
   if (fromHash) return fromHash;
   const fromQuery = new URLSearchParams(window.location.search).get('pin')?.trim() ?? null;
   return fromQuery && /^\d{4}$/.test(fromQuery) ? fromQuery : null;
+}
+
+function extractSharedUrlFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const direct = params.get('share_url')?.trim();
+  if (direct && /^https?:\/\//i.test(direct)) return direct;
+
+  const text = params.get('share_text')?.trim() ?? '';
+  const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+  if (urlMatch) return urlMatch[0];
+
+  const title = params.get('share_title')?.trim();
+  if (title) return title;
+  return null;
 }
 
 function computeStationFingerprint(
@@ -132,6 +167,8 @@ function computeStationFingerprint(
       (d) =>
         `${d.id}:${d.inVault ? 1 : 0}:${d.daysLeft ?? ''}:${d.replies
           .map((r) => `${r.id}:${r.reaction ?? ''}:${r.audioUrl ? 1 : 0}`)
+          .join(',')}:${(d.vaultVotes ?? [])
+          .map((v) => `${v.memberId}:${v.voteType}`)
           .join(',')}`
     )
     .join('|');
@@ -164,6 +201,9 @@ export default function App() {
   const lastSilentSyncRef = useRef<number>(0);
 
   const [themeId, setThemeId] = useState<ThemeId>(() => loadSavedTheme());
+  const [incomingSharedUrl, setIncomingSharedUrl] = useState<string | null>(() =>
+    extractSharedUrlFromLocation()
+  );
 
   const [activePin, setActivePin] = useState<string | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
@@ -174,12 +214,23 @@ export default function App() {
   const [pinError, setPinError] = useState<string | null>(null);
 
   const [memberId, setMemberId] = useState<MemberId | null>(() => loadSavedMemberId());
+  const [verifiedMemberPins, setVerifiedMemberPins] = useState<Record<string, string>>(() =>
+    loadVerifiedMemberPins()
+  );
+  const [personalPinChallengeDraft, setPersonalPinChallengeDraft] = useState('');
+  const [personalPinChallengeError, setPersonalPinChallengeError] = useState<string | null>(null);
   const [musicAppId, setMusicAppId] = useState<MusicAppId | null>(() => loadSavedMusicApp());
 
   const [drops, setDrops] = useState<RadioDrop[]>([]);
   const [isLoadingFeed, setIsLoadingFeed] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeedTab>('on_air');
+  const [showFullQueue, setShowFullQueue] = useState(false);
+  const [queueFilterText, setQueueFilterText] = useState('');
+  const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>(() => loadPlaybackMode());
   const [loopEnabled, setLoopEnabled] = useState<boolean>(() => loadLoopEnabled());
   const [heardByMember, setHeardByMember] = useState<Record<string, string[]>>(() =>
@@ -277,7 +328,11 @@ export default function App() {
     [activePin]
   );
 
-  // Rolling 24-hour drop allowance for the current member
+  const majorityThreshold = useMemo(
+    () => getVaultMajorityThreshold(members.length),
+    [members.length]
+  );
+
   const { dropsUsedToday, nextDropResetLabel } = useMemo(() => {
     if (!memberId) return { dropsUsedToday: 0, nextDropResetLabel: null };
     const now = Date.now();
@@ -324,16 +379,19 @@ export default function App() {
     }
   }, []);
 
-  // Playback-safe silent sync: skips React state writes when nothing changed
   const refreshStationDataSilently = useCallback(async (client: SupabaseClient, force = false) => {
     const now = Date.now();
     if (!force && now - lastSilentSyncRef.current < 3000) return;
     lastSilentSyncRef.current = now;
     try {
-      const [liveDrops, liveRequest] = await Promise.all([
+      const [liveDrops, liveRequest, liveMembers] = await Promise.all([
         fetchActiveAndVaultedDrops(client),
         fetchStationRequest(client).catch(() => null),
+        fetchMembersForPin(client).catch(() => null),
       ]);
+      if (liveMembers && liveMembers.length > 0 && liveMembers.length !== membersRef.current.length) {
+        setMembers(liveMembers);
+      }
       const nextFp = computeStationFingerprint(liveDrops, liveRequest);
       if (nextFp === stationFingerprintRef.current) return;
       stationFingerprintRef.current = nextFp;
@@ -341,7 +399,7 @@ export default function App() {
       setStationRequest(liveRequest);
       saveStationRequest(liveRequest);
     } catch {
-      // Never disturb active playback on background sync hiccups
+      // Background refresh failures stay silent
     }
   }, []);
 
@@ -462,11 +520,16 @@ export default function App() {
 
         if (
           options?.stripUrlOnSuccess &&
-          (window.location.hash || window.location.search.includes('pin='))
+          (window.location.hash ||
+            window.location.search.includes('pin=') ||
+            window.location.search.includes('share_'))
         ) {
           const cleanUrl = new URL(window.location.href);
           cleanUrl.hash = '';
           cleanUrl.searchParams.delete('pin');
+          cleanUrl.searchParams.delete('share_url');
+          cleanUrl.searchParams.delete('share_text');
+          cleanUrl.searchParams.delete('share_title');
           window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
         }
 
@@ -483,6 +546,15 @@ export default function App() {
     },
     [hydrateMemberFromRoster, loadStationData]
   );
+
+  // Open Drop Track modal automatically if user shared a song from another app
+  useEffect(() => {
+    if (!incomingSharedUrl || !supabaseClient || !memberId || !musicAppId) return;
+    const current = getMemberById(members, memberId);
+    if (!current) return;
+    if (current.personalPin && verifiedMemberPins[current.id] !== current.personalPin) return;
+    setIsDropModalOpen(true);
+  }, [incomingSharedUrl, supabaseClient, memberId, musicAppId, members, verifiedMemberPins]);
 
   useEffect(() => {
     setPushPermission(getNotificationPermissionState());
@@ -516,7 +588,7 @@ export default function App() {
 
       const savedPin = loadSavedPin();
       if (savedPin) {
-        const result = await verifyPinAgainstSupabase(savedPin);
+        const result = await verifyPinAgainstSupabase(savedPin, { stripUrlOnSuccess: true });
         if (!cancelled) {
           if (!result.ok) clearPin();
           setIsCheckingInitialPin(false);
@@ -858,7 +930,6 @@ export default function App() {
 
     markDropHeard(currentDrop.id);
 
-    // Opportunistic silent sync on track finish (keeps iPhone fresh even when timers pause)
     if (supabaseClientRef.current) {
       void refreshStationDataSilently(supabaseClientRef.current);
     }
@@ -874,7 +945,6 @@ export default function App() {
 
     if (decision.action === 'play_preview_after_pause') {
       if (loopEnabledRef.current && currentDrop.previewUrl) {
-        // Zero-gap transition keeps iOS lock-screen audio alive during drives
         playDropAtPhase(currentDrop, 'preview');
         return;
       }
@@ -908,7 +978,6 @@ export default function App() {
       return;
     }
 
-    // Drive Loop: seamlessly reshuffle fresh queue when reaching the end
     if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
       const fresh = buildTagWeightedQueue(
         dropsRef.current,
@@ -1035,11 +1104,39 @@ export default function App() {
     }
   };
 
+  const handleUpdatePersonalPin = async (targetId: MemberId, newPin: string | null) => {
+    if (supabaseClient) {
+      await updateMemberPreferences(supabaseClient, targetId, { personal_pin: newPin });
+    }
+    setMembers((prev) =>
+      prev.map((m) => (m.id === targetId ? { ...m, personalPin: newPin } : m))
+    );
+    if (newPin) {
+      saveVerifiedMemberPin(targetId, newPin);
+      setVerifiedMemberPins((prev) => ({ ...prev, [targetId]: newPin }));
+    } else {
+      clearVerifiedMemberPin(targetId);
+      setVerifiedMemberPins((prev) => {
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+    }
+  };
+
+  const handleAddFamilyMember = async (name: string): Promise<FamilyMember> => {
+    if (!supabaseClient) throw new Error('Station not connected.');
+    const created = await addFamilyMemberInSupabase(supabaseClient, name, members);
+    setMembers((prev) => [...prev, created]);
+    return created;
+  };
+
   const handleCompleteOnboarding = async (
     chosenMember: MemberId,
     chosenApp: MusicAppId,
     chosenNotifyMode?: NotifyMode,
-    enablePushNow?: boolean
+    enablePushNow?: boolean,
+    chosenPersonalPin?: string
   ) => {
     saveMemberId(chosenMember);
     saveMusicApp(chosenApp);
@@ -1049,6 +1146,12 @@ export default function App() {
     const matched = getMemberById(members, chosenMember);
     const mergedHeard = mergeHeardDropIds(matched?.heardDropIds, heardByMember[chosenMember]);
     const finalNotify = chosenNotifyMode ?? matched?.notifyMode ?? 'all';
+    const finalPin = chosenPersonalPin ?? matched?.personalPin ?? null;
+
+    if (finalPin) {
+      saveVerifiedMemberPin(chosenMember, finalPin);
+      setVerifiedMemberPins((prev) => ({ ...prev, [chosenMember]: finalPin }));
+    }
 
     setHeardByMember((prev) => {
       const next = { ...prev, [chosenMember]: mergedHeard };
@@ -1058,17 +1161,32 @@ export default function App() {
     setMembers((prev) =>
       prev.map((m) =>
         m.id === chosenMember
-          ? { ...m, musicApp: chosenApp, notifyMode: finalNotify, heardDropIds: mergedHeard }
+          ? {
+              ...m,
+              musicApp: chosenApp,
+              notifyMode: finalNotify,
+              personalPin: finalPin,
+              heardDropIds: mergedHeard,
+            }
           : m
       )
     );
 
     if (supabaseClient) {
-      void updateMemberPreferences(supabaseClient, chosenMember, {
+      const patch: {
+        music_app: MusicAppId;
+        notify_mode: NotifyMode;
+        heard_drop_ids: string[];
+        personal_pin?: string;
+      } = {
         music_app: chosenApp,
         notify_mode: finalNotify,
         heard_drop_ids: mergedHeard,
-      }).catch(() => {});
+      };
+      if (chosenPersonalPin && !matched?.personalPin) {
+        patch.personal_pin = chosenPersonalPin;
+      }
+      void updateMemberPreferences(supabaseClient, chosenMember, patch).catch(() => {});
 
       if (enablePushNow) {
         await handleEnablePush(chosenMember);
@@ -1076,7 +1194,11 @@ export default function App() {
     }
   };
 
-  const handleSelectMemberInSettings = (nextMember: MemberId) => {
+  const handleSelectMemberInSettings = (nextMember: MemberId, enteredPin?: string) => {
+    if (enteredPin) {
+      saveVerifiedMemberPin(nextMember, enteredPin);
+      setVerifiedMemberPins((prev) => ({ ...prev, [nextMember]: enteredPin }));
+    }
     saveMemberId(nextMember);
     setMemberId(nextMember);
     stopPlayback();
@@ -1139,15 +1261,11 @@ export default function App() {
       members,
       drops,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `dadrocks-fm-archive-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      `dadrocks-fm-archive-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json'
+    );
   };
 
   const handleLockStation = () => {
@@ -1224,11 +1342,22 @@ export default function App() {
     return created;
   };
 
-  const handleToggleVault = async (drop: RadioDrop) => {
-    if (!supabaseClient) return;
-    if (drop.inVault && memberId !== 'dad') return;
-    const updated = await setDropVaultStatus(supabaseClient, drop.id, !drop.inVault);
-    setDrops((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+  const handleVoteVault = async (drop: RadioDrop) => {
+    if (!supabaseClient || !memberId) return;
+    const currentVaultedCount = drops.filter((d) => d.inVault).length;
+    const res = await toggleVaultVoteInSupabase(
+      supabaseClient,
+      drop,
+      memberId,
+      majorityThreshold,
+      currentVaultedCount
+    );
+    setDrops((prev) => prev.map((d) => (d.id === res.drop.id ? res.drop : d)));
+    return {
+      thresholdReached: res.thresholdReached,
+      newVaultState: res.newVaultState,
+      vaultFull: res.vaultFull,
+    };
   };
 
   const handleDeleteDrop = async (drop: RadioDrop) => {
@@ -1348,7 +1477,7 @@ export default function App() {
     );
   }
 
-  // Gate 1: PIN Keypad Lock Screen
+  // Gate 1: Family Station PIN Keypad (1976)
   const isUnlocked = Boolean(activePin && supabaseClient && members.length > 0);
   if (!isUnlocked) {
     return (
@@ -1357,14 +1486,14 @@ export default function App() {
         <PinLockScreen
           initialError={pinError}
           isCheckingInitialPin={isCheckingInitialPin}
-          onVerifyPin={(pin) => verifyPinAgainstSupabase(pin)}
+          onVerifyPin={(pin) => verifyPinAgainstSupabase(pin, { stripUrlOnSuccess: true })}
         />
         <OfflineIndicator />
       </div>
     );
   }
 
-  // Gate 2: Family Roster, Music App & Quick Alert Setup
+  // Gate 2: Family Roster, Personal PIN, Music App & Quick Alert Setup
   const currentMember = getMemberById(members, memberId);
   const currentMusicApp = getMusicAppById(musicAppId);
 
@@ -1376,11 +1505,92 @@ export default function App() {
         <OnboardingSetup
           members={members}
           initialMemberId={currentMember?.id ?? null}
+          verifiedMemberPins={verifiedMemberPins}
           canPromptPush={canPromptPush}
           onComplete={handleCompleteOnboarding}
         />
         <OfflineIndicator />
       </div>
+    );
+  }
+
+  // Gate 2.5: If this member has a personal PIN set on another device and hasn't verified on this phone yet
+  const needsPersonalPinUnlock =
+    Boolean(currentMember.personalPin) &&
+    verifiedMemberPins[currentMember.id] !== currentMember.personalPin;
+
+  if (needsPersonalPinUnlock) {
+    return (
+      <main
+        className="flex min-h-dvh flex-col items-center justify-center px-5 py-8"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
+        {persistentAudioElement}
+        <div className="stereo-deck w-full max-w-sm rounded-3xl p-6 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]">
+            <KeyRound className="h-6 w-6" />
+          </div>
+          <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+            Verify {currentMember.name}
+          </h1>
+          <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+            Enter {currentMember.name}&apos;s personal 4-digit PIN to continue on this phone.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = personalPinChallengeDraft.replace(/\D/g, '');
+              if (clean === currentMember.personalPin) {
+                saveVerifiedMemberPin(currentMember.id, clean);
+                setVerifiedMemberPins((prev) => ({ ...prev, [currentMember.id]: clean }));
+                setPersonalPinChallengeDraft('');
+                setPersonalPinChallengeError(null);
+              } else {
+                setPersonalPinChallengeError('Wrong personal PIN. Try again.');
+                setPersonalPinChallengeDraft('');
+              }
+            }}
+            className="mt-5 space-y-3"
+          >
+            <input
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={4}
+              autoFocus
+              value={personalPinChallengeDraft}
+              onChange={(e) => {
+                setPersonalPinChallengeError(null);
+                setPersonalPinChallengeDraft(e.target.value.replace(/\D/g, '').slice(0, 4));
+              }}
+              placeholder="••••"
+              className="min-h-[52px] w-full rounded-2xl border border-[var(--accent-border)] bg-[var(--surface-inset)] px-4 text-center font-mono text-2xl tracking-[0.5em] text-[var(--text-primary)] focus:outline-none"
+            />
+            {personalPinChallengeError && (
+              <p role="alert" className="text-xs font-medium text-[var(--accent-text)]">
+                {personalPinChallengeError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={personalPinChallengeDraft.length !== 4}
+              className="hw-btn btn-accent min-h-[48px] w-full rounded-xl text-sm font-bold disabled:opacity-45"
+            >
+              Unlock
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearMemberId();
+                setMemberId(null);
+              }}
+              className="min-h-[40px] w-full text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Not {currentMember.name}? Switch family member
+            </button>
+          </form>
+        </div>
+      </main>
     );
   }
 
@@ -1407,7 +1617,44 @@ export default function App() {
     vault: vaultedCount,
   };
 
+  const featuredDrops = visibleDrops.slice(0, FEATURED_CARD_COUNT);
+  const olderDrops = visibleDrops.slice(FEATURED_CARD_COUNT);
+  const normalizedFilter = queueFilterText.trim().toLowerCase();
+  const filteredOlderDrops = normalizedFilter
+    ? olderDrops.filter((d) => {
+        const djName = getMemberById(members, d.djMemberId)?.name?.toLowerCase() ?? '';
+        return (
+          d.title.toLowerCase().includes(normalizedFilter) ||
+          d.artist.toLowerCase().includes(normalizedFilter) ||
+          djName.includes(normalizedFilter)
+        );
+      })
+    : olderDrops;
+
+  const activeTabLabel = FEED_TABS.find((t) => t.id === activeTab)?.label ?? 'On Air';
+  const youtubePlaylistUrl = buildYouTubePlaylistUrl(visibleDrops);
   const chromeFallbackLink = pushRecommendChrome ? chromeIntentUrl : null;
+
+  const handleCopyTracklist = async () => {
+    const text = buildPlainTextTracklist(visibleDrops, members, activeTabLabel);
+    try {
+      await navigator.clipboard.writeText(text);
+      setExportFeedback('Tracklist copied!');
+    } catch {
+      setExportFeedback('Could not copy');
+    }
+    setIsExportMenuOpen(false);
+    window.setTimeout(() => setExportFeedback(null), 2400);
+  };
+
+  const handleDownloadCsv = () => {
+    const csv = buildCsvTracklist(visibleDrops, members, currentMusicApp.id);
+    const slug = activeTabLabel.toLowerCase().replace(/\s+/g, '-');
+    downloadTextFile(`dadrocks-fm-${slug}.csv`, csv, 'text/csv;charset=utf-8');
+    setExportFeedback('CSV downloaded!');
+    setIsExportMenuOpen(false);
+    window.setTimeout(() => setExportFeedback(null), 2400);
+  };
 
   return (
     <div
@@ -1556,36 +1803,91 @@ export default function App() {
         />
 
         <section aria-label="Radio drop feed" className="pt-1">
-          <div
-            role="tablist"
-            aria-label="Station feeds"
-            className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
-          >
-            {FEED_TABS.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
+          {/* Feed Tabs + Playlist Export Control */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div
+              role="tablist"
+              aria-label="Station feeds"
+              className="grid flex-1 grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1"
+            >
+              {FEED_TABS.map((tab) => {
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      playDeckClick();
+                      setActiveTab(tab.id);
+                      setShowFullQueue(false);
+                      setQueueFilterText('');
+                      setIsExportMenuOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                      selected
+                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    <span className="font-mono text-[10.5px] tabular-nums opacity-75">
+                      {tabCounts[tab.id]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {visibleDrops.length > 0 && (
+              <div className="relative self-end sm:self-auto">
                 <button
-                  key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    playDeckClick();
-                    setActiveTab(tab.id);
-                  }}
-                  className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                    selected
-                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                      : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text-primary)]'
-                  }`}
+                  onClick={() => setIsExportMenuOpen((o) => !o)}
+                  className="hw-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
                 >
-                  <span className="whitespace-nowrap">{tab.label}</span>
-                  <span className="font-mono text-[10.5px] tabular-nums opacity-75">
-                    {tabCounts[tab.id]}
-                  </span>
+                  <ListMusic className="h-4 w-4 text-[var(--accent-text)]" />
+                  <span>{exportFeedback || 'Export Playlist'}</span>
                 </button>
-              );
-            })}
+
+                {isExportMenuOpen && (
+                  <div className="cassette-card absolute right-0 top-12 z-30 w-60 rounded-xl p-2 shadow-2xl">
+                    <p className="px-2.5 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Export {activeTabLabel} ({visibleDrops.length})
+                    </p>
+                    {youtubePlaylistUrl && (
+                      <a
+                        href={youtubePlaylistUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setIsExportMenuOpen(false)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                        <span>Open YouTube Playlist</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyTracklist()}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                      <span>Copy Tracklist</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadCsv}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                      <span>Download CSV (Spotify / Apple)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {isLoadingFeed ? (
@@ -1612,31 +1914,128 @@ export default function App() {
               </button>
             </div>
           ) : visibleDrops.length > 0 ? (
-            <div
-              role="tabpanel"
-              className="mt-5 grid grid-cols-1 items-start gap-4 md:grid-cols-2 md:gap-5"
-            >
-              {visibleDrops.map((drop) => (
-                <DropCard
-                  key={drop.id}
-                  drop={drop}
-                  members={members}
-                  currentMember={currentMember}
-                  musicApp={currentMusicApp}
-                  vaultedCount={vaultedCount}
-                  isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
-                  activeReplyId={activeReplyId}
-                  isHeard={currentHeardSet.has(drop.id)}
-                  onPlayDrop={handlePlaySingleDrop}
-                  onOpenExternalSong={pausePlayback}
-                  onToggleVault={handleToggleVault}
-                  onDeleteDrop={handleDeleteDrop}
-                  onToggleReaction={handleToggleReaction}
-                  onSubmitVoiceReply={handleSubmitVoiceReply}
-                  onPlayVoiceReply={handlePlayVoiceReply}
-                  onShareDrop={handleShareDrop}
-                />
-              ))}
+            <div role="tabpanel" className="mt-5 space-y-5">
+              {/* Top 6 Newest Drops as Full Cards */}
+              <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 md:gap-5">
+                {featuredDrops.map((drop) => (
+                  <DropCard
+                    key={drop.id}
+                    drop={drop}
+                    members={members}
+                    currentMember={currentMember}
+                    musicApp={currentMusicApp}
+                    vaultedCount={vaultedCount}
+                    majorityThreshold={majorityThreshold}
+                    isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
+                    activeReplyId={activeReplyId}
+                    isHeard={currentHeardSet.has(drop.id)}
+                    onPlayDrop={handlePlaySingleDrop}
+                    onOpenExternalSong={pausePlayback}
+                    onVoteVault={handleVoteVault}
+                    onDeleteDrop={handleDeleteDrop}
+                    onToggleReaction={handleToggleReaction}
+                    onSubmitVoiceReply={handleSubmitVoiceReply}
+                    onPlayVoiceReply={handlePlayVoiceReply}
+                    onShareDrop={handleShareDrop}
+                  />
+                ))}
+              </div>
+
+              {/* Show Full Queue Toggle + Spotify-style Compact Horizontal Cards for up to 250 tracks */}
+              {olderDrops.length > 0 && (
+                <div className="space-y-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playDeckClick();
+                      setShowFullQueue((open) => !open);
+                    }}
+                    className="hw-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
+                  >
+                    {showFullQueue ? (
+                      <>
+                        <ChevronUp className="h-4 w-4 text-[var(--accent-text)]" />
+                        <span>Hide full queue</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-4 w-4 text-[var(--accent-text)]" />
+                        <span>
+                          Show full queue ({olderDrops.length} more{' '}
+                          {olderDrops.length === 1 ? 'track' : 'tracks'})
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {showFullQueue && (
+                    <div className="space-y-2.5">
+                      {olderDrops.length >= 6 && (
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                          <input
+                            type="text"
+                            value={queueFilterText}
+                            onChange={(e) => setQueueFilterText(e.target.value)}
+                            placeholder={`Filter ${olderDrops.length} tracks by song, artist, or DJ…`}
+                            className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        {filteredOlderDrops.map((drop, idx) =>
+                          expandedRowIds.has(drop.id) ? (
+                            <DropCard
+                              key={drop.id}
+                              drop={drop}
+                              members={members}
+                              currentMember={currentMember}
+                              musicApp={currentMusicApp}
+                              vaultedCount={vaultedCount}
+                              majorityThreshold={majorityThreshold}
+                              isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
+                              activeReplyId={activeReplyId}
+                              isHeard={currentHeardSet.has(drop.id)}
+                              onPlayDrop={handlePlaySingleDrop}
+                              onOpenExternalSong={pausePlayback}
+                              onVoteVault={handleVoteVault}
+                              onDeleteDrop={handleDeleteDrop}
+                              onToggleReaction={handleToggleReaction}
+                              onSubmitVoiceReply={handleSubmitVoiceReply}
+                              onPlayVoiceReply={handlePlayVoiceReply}
+                              onShareDrop={handleShareDrop}
+                              onCollapseRow={() =>
+                                setExpandedRowIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(drop.id);
+                                  return next;
+                                })
+                              }
+                            />
+                          ) : (
+                            <CompactDropRow
+                              key={drop.id}
+                              drop={drop}
+                              indexNumber={FEATURED_CARD_COUNT + idx + 1}
+                              members={members}
+                              currentMemberId={currentMember.id}
+                              musicApp={currentMusicApp}
+                              isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
+                              isHeard={currentHeardSet.has(drop.id)}
+                              onPlayDrop={handlePlaySingleDrop}
+                              onExpandDrop={(id) =>
+                                setExpandedRowIds((prev) => new Set(prev).add(id))
+                              }
+                              onOpenExternalSong={pausePlayback}
+                            />
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div
@@ -1663,7 +2062,7 @@ export default function App() {
                 {activeTab === 'picked_for_me'
                   ? 'When someone tags you on a song, it shows up here and plays first.'
                   : activeTab === 'vault'
-                    ? `Lock favorite family drops in The Vault to preserve voice intros and tracks forever (up to ${MAX_VAULTED_DROPS} tracks).`
+                    ? `Vote to lock favorite drops in The Vault (${majorityThreshold} of ${members.length} family votes) to preserve voice intros and tracks forever (up to ${MAX_VAULTED_DROPS}).`
                     : 'Record a quick voice intro and drop the first song on DadRocks.FM.'}
               </p>
               {activeTab === 'on_air' ? (
@@ -1718,6 +2117,8 @@ export default function App() {
         dropsUsedToday={dropsUsedToday}
         dailyDropLimit={DAILY_DROP_LIMIT}
         nextDropResetLabel={nextDropResetLabel}
+        initialSharedUrl={incomingSharedUrl}
+        onConsumeSharedUrl={() => setIncomingSharedUrl(null)}
         onCyclePrompt={() => setComposerPromptIndex((prev) => prev + 1)}
         isReplayingPreview={isReplayingModalClip}
         onReplayRecording={handleReplayModalRecording}
@@ -1732,6 +2133,7 @@ export default function App() {
         currentMemberId={currentMember.id}
         currentMusicApp={currentMusicApp.id}
         currentThemeId={themeId}
+        verifiedMemberPins={verifiedMemberPins}
         notifyMode={currentNotifyMode}
         isPushSubscribed={isPushSubscribed}
         pushPermission={pushPermission}
@@ -1741,6 +2143,8 @@ export default function App() {
         chromeFallbackUrl={chromeFallbackLink}
         deckSfxEnabled={deckSfxEnabled}
         onSelectMember={handleSelectMemberInSettings}
+        onUpdatePersonalPin={handleUpdatePersonalPin}
+        onAddFamilyMember={handleAddFamilyMember}
         onSelectMusicApp={handleSelectMusicAppInSettings}
         onSelectTheme={handleSelectTheme}
         onChangeNotifyMode={handleChangeNotifyMode}

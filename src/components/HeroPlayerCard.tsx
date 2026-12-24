@@ -367,7 +367,7 @@ export function HeroPlayerCard({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-9">
+        <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-[repeat(auto-fill,minmax(92px,1fr))]">
           {members.map((m, idx) => {
             const latest = latestDropByMember.get(m.id);
             const hasUnheard = hasUnheardByMember.has(m.id);
@@ -394,7 +394,7 @@ export function HeroPlayerCard({
                 }`}
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="font-mono text-[9px] opacity-65">0{idx + 1}</span>
+                  <span className="font-mono text-[9px] opacity-65">{String(idx + 1).padStart(2, '0')}</span>
                   <span
                     aria-hidden="true"
                     className="h-1.5 w-1.5 rounded-full"

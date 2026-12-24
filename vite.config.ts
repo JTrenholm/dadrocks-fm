@@ -31,6 +31,15 @@ export default defineConfig(() => {
           display: 'standalone',
           start_url: './',
           scope: './',
+          share_target: {
+            action: './',
+            method: 'GET',
+            params: {
+              title: 'share_title',
+              text: 'share_text',
+              url: 'share_url',
+            },
+          },
           icons: [
             { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
             { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

@@ -5,6 +5,7 @@ import { DEFAULT_THEME_ID, isValidThemeId, type ThemeId } from '../data/themes';
 const KEYS = {
   PIN: 'dadrocks_pin',
   MEMBER_ID: 'dadrocks_member_id',
+  MEMBER_PINS: 'dadrocks_member_pins',
   MUSIC_APP: 'dadrocks_music_app',
   HEARD_BY_MEMBER: 'dadrocks_heard_by_member',
   PLAYBACK_MODE: 'dadrocks_playback_mode',
@@ -54,6 +55,32 @@ export function loadSavedMemberId(): MemberId | null {
 
 export function saveMemberId(memberId: MemberId): void { safeSet(KEYS.MEMBER_ID, memberId); }
 export function clearMemberId(): void { safeRemove(KEYS.MEMBER_ID); }
+
+export function loadVerifiedMemberPins(): Record<string, string> {
+  const raw = safeGet(KEYS.MEMBER_PINS);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>;
+    }
+  } catch {
+    // Ignore
+  }
+  return {};
+}
+
+export function saveVerifiedMemberPin(memberId: MemberId, pin: string): void {
+  const current = loadVerifiedMemberPins();
+  current[memberId] = pin;
+  safeSet(KEYS.MEMBER_PINS, JSON.stringify(current));
+}
+
+export function clearVerifiedMemberPin(memberId: MemberId): void {
+  const current = loadVerifiedMemberPins();
+  delete current[memberId];
+  safeSet(KEYS.MEMBER_PINS, JSON.stringify(current));
+}
 
 export function loadSavedMusicApp(): MusicAppId | null {
   const raw = safeGet(KEYS.MUSIC_APP);

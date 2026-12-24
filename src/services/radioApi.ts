@@ -1,14 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type {
-  DropReply,
-  FamilyMember,
-  MemberId,
-  MusicAppId,
-  NotifyMode,
-  OriginalTakeTag,
-  RadioDrop,
-  ReactionLabel,
-  StationRequest,
+import {
+  MAX_VAULTED_DROPS,
+  type DropReply,
+  type FamilyMember,
+  type MemberId,
+  type MusicAppId,
+  type NotifyMode,
+  type OriginalTakeTag,
+  type RadioDrop,
+  type ReactionLabel,
+  type StationRequest,
 } from '../types/radio';
 import {
   buildAudioStoragePath,
@@ -143,6 +144,44 @@ export async function fetchMembersForPin(client: SupabaseClient): Promise<Family
   return (data as DbMemberRow[]).map(mapDbMemberToFamilyMember);
 }
 
+export async function addFamilyMemberInSupabase(
+  client: SupabaseClient,
+  rawName: string,
+  existingMembers: readonly FamilyMember[]
+): Promise<FamilyMember> {
+  const cleanName = rawName.trim().slice(0, 28);
+  if (!cleanName) throw new Error('Enter a name first.');
+
+  const baseSlug =
+    cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'member';
+
+  const existingIds = new Set(existingMembers.map((m) => m.id));
+  let slug = baseSlug;
+  let suffix = 2;
+  while (existingIds.has(slug)) {
+    slug = `${baseSlug}_${suffix++}`;
+  }
+
+  const maxSort = existingMembers.reduce((max, m) => Math.max(max, m.sortOrder || 0), 0);
+
+  const { data, error } = await client
+    .from('members')
+    .insert({
+      id: slug,
+      name: cleanName,
+      sort_order: maxSort + 1,
+      notify_mode: 'all',
+    })
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return mapDbMemberToFamilyMember(data as DbMemberRow);
+}
+
 export async function fetchStationRequest(client: SupabaseClient): Promise<StationRequest | null> {
   const { data, error } = await client
     .from('station_settings')
@@ -176,22 +215,61 @@ export async function updateStationRequestInSupabase(
 export async function updateMemberPreferences(
   client: SupabaseClient,
   memberId: MemberId,
-  patch: { music_app?: MusicAppId; heard_drop_ids?: string[]; notify_mode?: NotifyMode }
+  patch: {
+    music_app?: MusicAppId;
+    heard_drop_ids?: string[];
+    notify_mode?: NotifyMode;
+    personal_pin?: string | null;
+  }
 ): Promise<void> {
   const { error } = await client.from('members').update(patch).eq('id', memberId);
   if (error) throw error;
 }
 
+async function fetchSingleDropWithRelations(
+  client: SupabaseClient,
+  dropId: string
+): Promise<RadioDrop> {
+  const res = await client
+    .from('drops')
+    .select('*, replies(*), vault_votes(*)')
+    .eq('id', dropId)
+    .single();
+
+  if (!res.error && res.data) {
+    return mapDbDropToRadioDrop(res.data as DbDropRow);
+  }
+
+  const fallback = await client
+    .from('drops')
+    .select('*, replies(*)')
+    .eq('id', dropId)
+    .single();
+  if (fallback.error) throw fallback.error;
+  return mapDbDropToRadioDrop(fallback.data as DbDropRow);
+}
+
 export async function fetchActiveAndVaultedDrops(client: SupabaseClient): Promise<RadioDrop[]> {
   const nowIso = new Date().toISOString();
-  const { data, error } = await client
+  const res = await client
+    .from('drops')
+    .select('*, replies(*), vault_votes(*)')
+    .or(`is_vaulted.eq.true,expires_at.gt.${nowIso}`)
+    .order('created_at', { ascending: false });
+
+  if (!res.error) {
+    return ((res.data ?? []) as DbDropRow[]).map((row) => mapDbDropToRadioDrop(row));
+  }
+
+  // Graceful fallback if vault_votes table hasn't been created yet
+  const fallback = await client
     .from('drops')
     .select('*, replies(*)')
     .or(`is_vaulted.eq.true,expires_at.gt.${nowIso}`)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
-  return ((data ?? []) as DbDropRow[]).map((row) => mapDbDropToRadioDrop(row));
+  if (fallback.error) throw fallback.error;
+  return ((fallback.data ?? []) as DbDropRow[]).map((row) => mapDbDropToRadioDrop(row));
 }
 
 export interface CreateDropPayload {
@@ -304,15 +382,64 @@ export async function setDropVaultStatus(
     patch.expires_at = new Date(Date.now() + DROP_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
   }
 
-  const { data, error } = await client
-    .from('drops')
-    .update(patch)
-    .eq('id', dropId)
-    .select('*, replies(*)')
-    .single();
-
+  const { error } = await client.from('drops').update(patch).eq('id', dropId);
   if (error) throw error;
-  return mapDbDropToRadioDrop(data as DbDropRow);
+  return fetchSingleDropWithRelations(client, dropId);
+}
+
+export async function toggleVaultVoteInSupabase(
+  client: SupabaseClient,
+  drop: RadioDrop,
+  memberId: MemberId,
+  majorityThreshold: number,
+  currentVaultedCount: number
+): Promise<{
+  drop: RadioDrop;
+  thresholdReached: boolean;
+  newVaultState: boolean;
+  vaultFull?: boolean;
+}> {
+  const voteType: 'vault' | 'unvault' = drop.inVault ? 'unvault' : 'vault';
+  const existing = (drop.vaultVotes ?? []).find(
+    (v) => v.memberId === memberId && v.voteType === voteType
+  );
+
+  if (existing) {
+    const { error } = await client.from('vault_votes').delete().eq('id', existing.id);
+    if (error) throw error;
+    const refreshed = await fetchSingleDropWithRelations(client, drop.id);
+    return { drop: refreshed, thresholdReached: false, newVaultState: refreshed.inVault };
+  }
+
+  if (voteType === 'vault' && currentVaultedCount >= MAX_VAULTED_DROPS) {
+    return { drop, thresholdReached: false, newVaultState: false, vaultFull: true };
+  }
+
+  const { error: upsertErr } = await client.from('vault_votes').upsert(
+    {
+      drop_id: drop.id,
+      member_id: memberId,
+      vote_type: voteType,
+    },
+    { onConflict: 'drop_id,member_id,vote_type' }
+  );
+  if (upsertErr) throw upsertErr;
+
+  const { count } = await client
+    .from('vault_votes')
+    .select('id', { count: 'exact', head: true })
+    .eq('drop_id', drop.id)
+    .eq('vote_type', voteType);
+
+  if ((count ?? 0) >= majorityThreshold) {
+    const targetVaultState = voteType === 'vault';
+    await client.from('vault_votes').delete().eq('drop_id', drop.id);
+    const updated = await setDropVaultStatus(client, drop.id, targetVaultState);
+    return { drop: updated, thresholdReached: true, newVaultState: targetVaultState };
+  }
+
+  const refreshed = await fetchSingleDropWithRelations(client, drop.id);
+  return { drop: refreshed, thresholdReached: false, newVaultState: refreshed.inVault };
 }
 
 export async function deleteDropInSupabase(

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Check,
+  Clipboard,
   Clock,
   Disc3,
   Link2,
@@ -56,6 +57,8 @@ interface DropTrackModalProps {
   dropsUsedToday: number;
   dailyDropLimit: number;
   nextDropResetLabel: string | null;
+  initialSharedUrl?: string | null;
+  onConsumeSharedUrl?: () => void;
   onCyclePrompt: () => void;
   isReplayingPreview: boolean;
   onReplayRecording: (audioUrl: string) => void;
@@ -74,6 +77,8 @@ export function DropTrackModal({
   dropsUsedToday,
   dailyDropLimit,
   nextDropResetLabel,
+  initialSharedUrl = null,
+  onConsumeSharedUrl,
   onCyclePrompt,
   isReplayingPreview,
   onReplayRecording,
@@ -141,6 +146,15 @@ export function DropTrackModal({
       streamRef.current = null;
     }
   };
+
+  useEffect(() => {
+    if (isOpen && initialSharedUrl) {
+      setMode('share_song');
+      setSelectedTrack(null);
+      setSearchInput(initialSharedUrl);
+      onConsumeSharedUrl?.();
+    }
+  }, [isOpen, initialSharedUrl, onConsumeSharedUrl]);
 
   useEffect(() => {
     if (!isReplayingPreview) setPreviewingUrl(null);
@@ -389,6 +403,25 @@ export function DropTrackModal({
       setIsRecording(false);
       setMicError('Microphone access was blocked or unavailable. You can type a quick note below instead.');
       setUseTextNote(true);
+    }
+  };
+
+  const handlePasteSongLink = async () => {
+    setFormError(null);
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        setLookupNotice('Clipboard is empty — copy a song link from your music app first.');
+        return;
+      }
+      const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+      const value = urlMatch ? urlMatch[0] : text;
+      setMode('share_song');
+      setSelectedTrack(null);
+      ytPromiseRef.current = null;
+      setSearchInput(value);
+    } catch {
+      setLookupNotice('Tap the search box and paste your copied link directly.');
     }
   };
 
@@ -664,28 +697,39 @@ export function DropTrackModal({
                 <label htmlFor="song-search-input" className="block text-xs font-semibold text-[var(--text-secondary)]">
                   Search a song OR paste any link (Amazon, Apple, Spotify, YouTube...)
                 </label>
-                <div className="relative mt-1.5">
-                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
-                    {isLookingUp ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
-                    ) : isUrlInput ? (
-                      <Link2 className="h-4 w-4 text-[var(--accent-text)]" />
-                    ) : (
-                      <Search className="h-4 w-4" />
-                    )}
-                  </span>
-                  <input
-                    id="song-search-input"
-                    type="text"
-                    value={searchInput}
-                    onChange={(e) => {
-                      setSearchInput(e.target.value);
-                      setSelectedTrack(null);
-                      ytPromiseRef.current = null;
-                    }}
-                    placeholder="Type a song/artist or paste any music link..."
-                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
-                  />
+                <div className="mt-1.5 flex items-stretch gap-2">
+                  <div className="relative flex-1">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
+                      {isLookingUp ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
+                      ) : isUrlInput ? (
+                        <Link2 className="h-4 w-4 text-[var(--accent-text)]" />
+                      ) : (
+                        <Search className="h-4 w-4" />
+                      )}
+                    </span>
+                    <input
+                      id="song-search-input"
+                      type="text"
+                      value={searchInput}
+                      onChange={(e) => {
+                        setSearchInput(e.target.value);
+                        setSelectedTrack(null);
+                        ytPromiseRef.current = null;
+                      }}
+                      placeholder="Search song or paste link..."
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteSongLink()}
+                    title="Paste song link from clipboard"
+                    className="hw-btn inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 text-xs font-bold text-[var(--accent-text)] hover:brightness-110"
+                  >
+                    <Clipboard className="h-4 w-4 shrink-0" />
+                    <span>Paste Link</span>
+                  </button>
                 </div>
 
                 {lookupNotice && (
