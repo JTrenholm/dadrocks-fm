@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BellRing,
   Check,
+  ExternalLink,
   Loader2,
   Lock,
   Mic,
@@ -54,6 +55,7 @@ import {
   resolveOnEndedTransition,
 } from './utils/playerState';
 import {
+  buildOpenInChromeIntentUrl,
   getActivePushSubscription,
   getNotificationPermissionState,
   isPushConfigured,
@@ -107,8 +109,24 @@ const FEED_TABS: readonly { id: FeedTab; label: string }[] = [
   { id: 'vault', label: 'The Vault' },
 ];
 
+function extractPinFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromHash = parsePinFromHash(window.location.hash);
+  if (fromHash) return fromHash;
+  const fromQuery = new URLSearchParams(window.location.search).get('pin')?.trim() ?? null;
+  return fromQuery && /^\d{4}$/.test(fromQuery) ? fromQuery : null;
+}
+
 export default function App() {
-  const { isInstallable, isInstalled, isIOS, isMobile, isInAppBrowser, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isMobile,
+    isInAppBrowser,
+    androidBrowser,
+    install,
+  } = usePWAInstall();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -149,6 +167,7 @@ export default function App() {
   );
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const [pushRecommendChrome, setPushRecommendChrome] = useState(false);
   const [dismissedAlertBanner, setDismissedAlertBanner] = useState(false);
 
   const [isDropModalOpen, setIsDropModalOpen] = useState(false);
@@ -206,6 +225,11 @@ export default function App() {
     return new Set(heardByMember[memberId] ?? []);
   }, [heardByMember, memberId]);
 
+  const chromeIntentUrl = useMemo(
+    () => buildOpenInChromeIntentUrl(activePin ?? extractPinFromLocation() ?? loadSavedPin()),
+    [activePin]
+  );
+
   const clearTransitionTimer = useCallback(() => {
     if (transitionTimerRef.current !== null) {
       window.clearTimeout(transitionTimerRef.current);
@@ -249,7 +273,6 @@ export default function App() {
     }
   }, []);
 
-  // Fast live sync across phones: refresh on app reopen/focus/online + every 15s while visible
   useEffect(() => {
     if (!supabaseClient) return;
 
@@ -277,7 +300,6 @@ export default function App() {
     };
   }, [supabaseClient, refreshStationDataSilently]);
 
-  // Fast PWA version updates: check for new deploy on reopen & reload cleanly when idle
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     let reloaded = false;
@@ -340,7 +362,7 @@ export default function App() {
   const verifyPinAgainstSupabase = useCallback(
     async (
       pin: string,
-      options?: { stripHashOnSuccess?: boolean }
+      options?: { stripUrlOnSuccess?: boolean }
     ): Promise<{ ok: boolean; error?: string }> => {
       if (!isSupabaseConfigured()) {
         return {
@@ -362,8 +384,14 @@ export default function App() {
         setMembers(roster);
         setPinError(null);
 
-        if (options?.stripHashOnSuccess && window.location.hash) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (
+          options?.stripUrlOnSuccess &&
+          (window.location.hash || window.location.search.includes('pin='))
+        ) {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.hash = '';
+          cleanUrl.searchParams.delete('pin');
+          window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
         }
 
         const savedMember = loadSavedMemberId();
@@ -400,9 +428,9 @@ export default function App() {
         return;
       }
 
-      const hashPin = parsePinFromHash(window.location.hash);
-      if (hashPin) {
-        const result = await verifyPinAgainstSupabase(hashPin, { stripHashOnSuccess: true });
+      const urlPin = extractPinFromLocation();
+      if (urlPin) {
+        const result = await verifyPinAgainstSupabase(urlPin, { stripUrlOnSuccess: true });
         if (!cancelled) {
           if (!result.ok) setPinError(result.error ?? 'Wrong family PIN, try again');
           setIsCheckingInitialPin(false);
@@ -431,9 +459,9 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
-      const hashPin = parsePinFromHash(window.location.hash);
-      if (hashPin) {
-        void verifyPinAgainstSupabase(hashPin, { stripHashOnSuccess: true }).then((res) => {
+      const urlPin = extractPinFromLocation();
+      if (urlPin) {
+        void verifyPinAgainstSupabase(urlPin, { stripUrlOnSuccess: true }).then((res) => {
           if (!res.ok) setPinError(res.error ?? 'Wrong family PIN, try again');
         });
       }
@@ -846,6 +874,7 @@ export default function App() {
     if (!supabaseClient || !activeId) return;
     setPushBusy(true);
     setPushNotice(null);
+    setPushRecommendChrome(false);
     try {
       const res = await subscribeDeviceToPush(supabaseClient, activeId);
       setPushPermission(getNotificationPermissionState());
@@ -853,6 +882,7 @@ export default function App() {
         setIsPushSubscribed(true);
         setPushNotice('Drop alerts are ON for this device!');
       } else {
+        setPushRecommendChrome(Boolean(res.recommendChrome));
         setPushNotice(res.error ?? 'Could not turn on alerts.');
       }
     } finally {
@@ -865,6 +895,7 @@ export default function App() {
     const me = getMemberById(members, memberId);
     setPushBusy(true);
     setPushNotice(null);
+    setPushRecommendChrome(false);
     try {
       const res = await triggerDropPushNotification(supabaseClient, {
         memberId,
@@ -888,6 +919,7 @@ export default function App() {
   const handleChangeNotifyMode = (mode: NotifyMode) => {
     if (!memberId) return;
     setPushNotice(null);
+    setPushRecommendChrome(false);
     setMembers((prev) =>
       prev.map((m) => (m.id === memberId ? { ...m, notifyMode: mode } : m))
     );
@@ -1186,6 +1218,8 @@ export default function App() {
           isIOS={isIOS}
           isInstallable={isInstallable}
           isInAppBrowser={isInAppBrowser}
+          androidBrowser={androidBrowser}
+          chromeIntentUrl={chromeIntentUrl}
           onInstall={install}
         />
       </div>
@@ -1251,6 +1285,8 @@ export default function App() {
     vault: vaultedCount,
   };
 
+  const chromeFallbackLink = pushRecommendChrome ? chromeIntentUrl : null;
+
   return (
     <div
       className="min-h-dvh"
@@ -1268,6 +1304,7 @@ export default function App() {
         onSelectTheme={handleSelectTheme}
         onOpenSettings={() => {
           setPushNotice(null);
+          setPushRecommendChrome(false);
           setIsSettingsOpen(true);
         }}
       />
@@ -1302,7 +1339,16 @@ export default function App() {
               </div>
             </div>
             {pushNotice && (
-              <p className="mt-1.5 text-xs text-[var(--accent-text)]">{pushNotice}</p>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--accent-text)]">{pushNotice}</p>
+            )}
+            {chromeFallbackLink && (
+              <a
+                href={chromeFallbackLink}
+                className="hw-btn mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-bold text-[var(--accent-text)]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Open in Chrome</span>
+              </a>
             )}
           </div>
         )}
@@ -1519,7 +1565,6 @@ export default function App() {
         </section>
       </main>
 
-      {/* Safe-area aware floating Drop a Track button */}
       <div
         className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4 sm:justify-end sm:px-6"
         style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}
@@ -1566,6 +1611,7 @@ export default function App() {
         pushConfigured={isPushConfigured()}
         pushBusy={pushBusy}
         pushNotice={pushNotice}
+        chromeFallbackUrl={chromeFallbackLink}
         deckSfxEnabled={deckSfxEnabled}
         onSelectMember={handleSelectMemberInSettings}
         onSelectMusicApp={handleSelectMusicAppInSettings}

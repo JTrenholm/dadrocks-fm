@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+export type AndroidBrowser = 'chrome' | 'samsung' | 'brave' | 'other' | null;
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
@@ -17,6 +19,7 @@ export function usePWAInstall() {
   const [isIOS, setIsIOS] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
+  const [androidBrowser, setAndroidBrowser] = useState<AndroidBrowser>(null);
 
   useEffect(() => {
     const checkStandalone = () => {
@@ -27,13 +30,40 @@ export function usePWAInstall() {
     };
 
     checkStandalone();
-    const ua = window.navigator.userAgent.toLowerCase();
+    const nav = window.navigator as Navigator & {
+      standalone?: boolean;
+      brave?: { isBrave?: () => Promise<boolean> };
+    };
+    const ua = nav.userAgent.toLowerCase();
     const iosDevice =
       /iphone|ipad|ipod/.test(ua) ||
       (/macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const isAndroid = /android/.test(ua);
+
     setIsIOS(iosDevice);
-    setIsMobile(iosDevice || /android|mobile/.test(ua));
+    setIsMobile(iosDevice || isAndroid || /mobile/.test(ua));
     setIsInAppBrowser(/fban|fbav|instagram|snapchat|line\/|tiktok|wv\)/.test(ua));
+
+    if (isAndroid) {
+      if (/samsungbrowser/.test(ua)) {
+        setAndroidBrowser('samsung');
+      } else if (/edga|firefox|opr\/|opera|duckduckgo|ucbrowser|miui/.test(ua)) {
+        setAndroidBrowser('other');
+      } else if (/chrome/.test(ua)) {
+        setAndroidBrowser('chrome');
+      } else {
+        setAndroidBrowser('other');
+      }
+
+      if (nav.brave && typeof nav.brave.isBrave === 'function') {
+        void nav.brave
+          .isBrave()
+          .then((brave) => {
+            if (brave) setAndroidBrowser('brave');
+          })
+          .catch(() => {});
+      }
+    }
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -75,6 +105,7 @@ export function usePWAInstall() {
     isIOS,
     isMobile,
     isInAppBrowser,
+    androidBrowser,
     install,
   };
 }

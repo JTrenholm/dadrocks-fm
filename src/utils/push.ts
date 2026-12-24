@@ -24,6 +24,41 @@ export function getNotificationPermissionState(): NotificationPermission | 'unsu
   return Notification.permission;
 }
 
+export function buildOpenInChromeIntentUrl(pin?: string | null): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const target = new URL(window.location.href);
+    target.hash = '';
+    if (pin && /^\d{4}$/.test(pin)) {
+      target.searchParams.set('pin', pin);
+    }
+    const httpsUrl = target.toString();
+    const withoutScheme = httpsUrl.replace(/^https?:\/\//i, '');
+    return `intent://${withoutScheme}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(httpsUrl)};end`;
+  } catch {
+    return null;
+  }
+}
+
+async function detectAndroidBrowserForPush(): Promise<'chrome' | 'samsung' | 'brave' | 'other' | null> {
+  if (typeof navigator === 'undefined') return null;
+  const nav = navigator as Navigator & { brave?: { isBrave?: () => Promise<boolean> } };
+  const ua = nav.userAgent.toLowerCase();
+  if (!/android/.test(ua)) return null;
+
+  if (nav.brave && typeof nav.brave.isBrave === 'function') {
+    try {
+      if (await nav.brave.isBrave()) return 'brave';
+    } catch {
+      // Ignore detection error
+    }
+  }
+  if (/samsungbrowser/.test(ua)) return 'samsung';
+  if (/edga|firefox|opr\/|opera|duckduckgo|ucbrowser|miui/.test(ua)) return 'other';
+  if (/chrome/.test(ua)) return 'chrome';
+  return 'other';
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -36,7 +71,36 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
-async function getReadyRegistration(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
+async function waitForActiveWorker(
+  reg: ServiceWorkerRegistration,
+  timeoutMs = 6000
+): Promise<ServiceWorkerRegistration> {
+  if (reg.active) return reg;
+  const worker = reg.installing || reg.waiting;
+  if (!worker) return reg;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      worker.removeEventListener('statechange', onState);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const onState = () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') {
+        done();
+      }
+    };
+    const timer = window.setTimeout(done, timeoutMs);
+    worker.addEventListener('statechange', onState);
+  });
+
+  return reg;
+}
+
+async function getReadyRegistration(timeoutMs = 6000): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) return null;
   let existing = await navigator.serviceWorker.getRegistration();
   if (!existing) {
@@ -50,9 +114,25 @@ async function getReadyRegistration(timeoutMs = 5000): Promise<ServiceWorkerRegi
 
   const ready = await Promise.race<ServiceWorkerRegistration | null>([
     navigator.serviceWorker.ready,
+    waitForActiveWorker(existing, timeoutMs),
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
   ]);
   return ready ?? existing;
+}
+
+async function subscribeWithTimeout(
+  reg: ServiceWorkerRegistration,
+  vapidKey: string
+): Promise<PushSubscription> {
+  return Promise.race([
+    reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidKey),
+    }),
+    new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error('Push registration timed out.')), 8000)
+    ),
+  ]);
 }
 
 export async function getActivePushSubscription(): Promise<PushSubscription | null> {
@@ -69,11 +149,11 @@ export async function getActivePushSubscription(): Promise<PushSubscription | nu
 export async function subscribeDeviceToPush(
   client: SupabaseClient,
   memberId: MemberId
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; recommendChrome?: boolean }> {
   if (!isPushSupported()) {
     return {
       ok: false,
-      error: 'Push alerts require opening DadRocks.FM from your Home Screen.',
+      error: 'Open DadRocks.FM from your Home Screen to turn on song alerts.',
     };
   }
 
@@ -81,7 +161,7 @@ export async function subscribeDeviceToPush(
   if (!vapidKey) {
     return {
       ok: false,
-      error: 'Add VITE_VAPID_PUBLIC_KEY in GitHub Secrets and re-run Deploy.',
+      error: 'Push alerts are still being configured on the server.',
     };
   }
 
@@ -89,35 +169,41 @@ export async function subscribeDeviceToPush(
   if (permission !== 'granted') {
     return {
       ok: false,
-      error: 'Notifications were blocked. Allow them in your browser or phone Settings.',
+      error: 'Notifications are blocked for this app. Allow them in your phone Settings.',
     };
   }
 
   try {
-    const reg = await getReadyRegistration(5000);
+    const reg = await getReadyRegistration(6000);
     if (!reg || !reg.pushManager) {
       return {
         ok: false,
-        error: 'Service worker is still warming up — refresh once and tap Turn On again.',
+        error: 'App is still warming up — close and reopen it once, then tap Turn On again.',
       };
     }
 
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
-      sub = await Promise.race([
-        reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        }),
-        new Promise<never>((_, reject) =>
-          window.setTimeout(() => reject(new Error('Push registration timed out. Try refreshing.')), 8000)
-        ),
-      ]);
+      try {
+        sub = await subscribeWithTimeout(reg, vapidKey);
+      } catch (firstErr) {
+        // Automatic 1-time recovery for transient FCM hiccups or stale state
+        await new Promise((r) => window.setTimeout(r, 900));
+        const stale = await reg.pushManager.getSubscription().catch(() => null);
+        if (stale) {
+          await stale.unsubscribe().catch(() => {});
+        }
+        try {
+          sub = await subscribeWithTimeout(reg, vapidKey);
+        } catch {
+          throw firstErr;
+        }
+      }
     }
 
     const json = sub.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-      return { ok: false, error: 'Could not read push keys from this browser.' };
+      return { ok: false, error: 'Could not set up alerts on this browser.' };
     }
 
     await savePushSubscription(client, {
@@ -129,9 +215,38 @@ export async function subscribeDeviceToPush(
 
     return { ok: true };
   } catch (err) {
+    const raw = err instanceof Error ? err.message : '';
+    const isPushServiceError = /push service|abort|timeout|timed out/i.test(raw);
+    const androidBrowser = await detectAndroidBrowserForPush();
+
+    if (isPushServiceError && androidBrowser) {
+      if (androidBrowser === 'brave') {
+        return {
+          ok: false,
+          recommendChrome: true,
+          error:
+            'Brave blocks song alerts by default. Tap "Open in Chrome" below and install from Chrome (or enable Google Push Messaging in Brave Settings).',
+        };
+      }
+      if (androidBrowser === 'samsung' || androidBrowser === 'other') {
+        return {
+          ok: false,
+          recommendChrome: true,
+          error:
+            'This browser blocks push alerts on some Android phones. Tap "Open in Chrome" below and install from Chrome for reliable alerts.',
+        };
+      }
+      return {
+        ok: false,
+        recommendChrome: false,
+        error:
+          'Your phone could not reach Google\'s alert service. Try turning Wi-Fi off for a second, tap Turn On again on cellular, then turn Wi-Fi back on.',
+      };
+    }
+
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Could not activate alerts on this device.',
+      error: raw || 'Could not activate alerts on this device.',
     };
   }
 }

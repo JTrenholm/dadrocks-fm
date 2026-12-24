@@ -1,4 +1,16 @@
-import { Bell, BellRing, Check, Download, Loader2, Lock, Palette, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  Bell,
+  BellRing,
+  Check,
+  Download,
+  ExternalLink,
+  Loader2,
+  Lock,
+  Palette,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { MUSIC_APPS } from '../data/roster';
 import { THEME_PRESETS, type ThemeId } from '../data/themes';
 import type { FamilyMember, MemberId, MusicAppId, NotifyMode } from '../types/radio';
@@ -16,6 +28,7 @@ interface SettingsModalProps {
   pushConfigured: boolean;
   pushBusy: boolean;
   pushNotice: string | null;
+  chromeFallbackUrl?: string | null;
   deckSfxEnabled: boolean;
   onSelectMember: (memberId: MemberId) => void;
   onSelectMusicApp: (app: MusicAppId) => void;
@@ -47,6 +60,7 @@ export function SettingsModal({
   pushConfigured,
   pushBusy,
   pushNotice,
+  chromeFallbackUrl = null,
   deckSfxEnabled,
   onSelectMember,
   onSelectMusicApp,
@@ -220,7 +234,19 @@ export function SettingsModal({
           </div>
 
           {pushNotice && (
-            <p className="mt-2.5 text-xs font-medium text-[var(--accent-text)]">{pushNotice}</p>
+            <p className="mt-2.5 text-xs font-medium leading-relaxed text-[var(--accent-text)]">
+              {pushNotice}
+            </p>
+          )}
+
+          {chromeFallbackUrl && (
+            <a
+              href={chromeFallbackUrl}
+              className="hw-btn mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs font-bold text-[var(--accent-text)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span>Open in Chrome</span>
+            </a>
           )}
         </div>
 
