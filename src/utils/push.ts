@@ -36,10 +36,30 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
+async function getReadyRegistration(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  let existing = await navigator.serviceWorker.getRegistration();
+  if (!existing) {
+    try {
+      existing = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    } catch {
+      return null;
+    }
+  }
+  if (existing.active) return existing;
+
+  const ready = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+  return ready ?? existing;
+}
+
 export async function getActivePushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return null;
     return await reg.pushManager.getSubscription();
   } catch {
     return null;
@@ -61,7 +81,7 @@ export async function subscribeDeviceToPush(
   if (!vapidKey) {
     return {
       ok: false,
-      error: 'Push alerts are almost ready — add VITE_VAPID_PUBLIC_KEY in GitHub Secrets.',
+      error: 'Add VITE_VAPID_PUBLIC_KEY in GitHub Secrets and re-run Deploy.',
     };
   }
 
@@ -69,18 +89,30 @@ export async function subscribeDeviceToPush(
   if (permission !== 'granted') {
     return {
       ok: false,
-      error: 'Notifications were blocked. Turn them on in your phone Settings for DadRocks.FM.',
+      error: 'Notifications were blocked. Allow them in your browser or phone Settings.',
     };
   }
 
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await getReadyRegistration(5000);
+    if (!reg || !reg.pushManager) {
+      return {
+        ok: false,
+        error: 'Service worker is still warming up — refresh once and tap Turn On again.',
+      };
+    }
+
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
-      });
+      sub = await Promise.race([
+        reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        }),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error('Push registration timed out. Try refreshing.')), 8000)
+        ),
+      ]);
     }
 
     const json = sub.toJSON();
@@ -99,7 +131,7 @@ export async function subscribeDeviceToPush(
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Could not activate alerts on this phone.',
+      error: err instanceof Error ? err.message : 'Could not activate alerts on this device.',
     };
   }
 }
@@ -132,7 +164,7 @@ export async function unsubscribeDeviceFromPush(client: SupabaseClient): Promise
   try {
     await sub.unsubscribe();
   } catch {
-    // Ignore browser unsubscribe errors
+    // Ignore
   }
   await deletePushSubscription(client, endpoint).catch(() => {});
 }

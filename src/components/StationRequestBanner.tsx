@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Megaphone, PencilLine, Trash2, X } from 'lucide-react';
+import { PencilLine, Trash2, X } from 'lucide-react';
 import type { StationRequest } from '../types/radio';
 
 interface StationRequestBannerProps {
@@ -41,23 +41,22 @@ export function StationRequestBanner({
   return (
     <section
       aria-label="Station request"
-      className="rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/[0.11] via-[#1C1712] to-[#191511] px-4 py-3.5 sm:px-5"
+      className="relative rounded-[4px] border border-[#D4B86A] bg-[#F7E8B5] px-4 py-3 text-[#221A0E] shadow-[0_8px_18px_-10px_rgba(0,0,0,0.8)]"
     >
       {isEditing ? (
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="station-request-input"
-              className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-amber-300"
+              className="font-mono text-[10.5px] font-bold uppercase tracking-widest text-[#7C4A03]"
             >
-              <Megaphone className="h-4 w-4 shrink-0" />
-              Studio Request Line
+              STUDIO REQUEST SLIP · ON THE CONSOLE
             </label>
             <button
               type="button"
               onClick={() => setIsEditing(false)}
               aria-label="Cancel editing station request"
-              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#C2B8A8] hover:bg-white/5 hover:text-[#F6EFE1]"
+              className="flex h-8 w-8 items-center justify-center rounded hover:bg-black/10"
             >
               <X className="h-4 w-4" />
             </button>
@@ -69,8 +68,8 @@ export function StationRequestBanner({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={140}
-            placeholder="e.g., Songs that make you roll the truck windows down"
-            className="min-h-[46px] w-full rounded-xl border border-amber-400/35 bg-[#100E0C] px-3.5 py-2.5 text-sm text-[#F6EFE1] placeholder:text-[#7E7568] focus:border-amber-400 focus:outline-none"
+            placeholder="e.g., Songs for a windows-down sunset drive"
+            className="min-h-[42px] w-full rounded-[3px] border border-[#B59445] bg-[#FFFBEB] px-3 py-2 text-sm font-medium text-[#1F170B] placeholder:text-[#8E7A4E] focus:border-[#1F170B] focus:outline-none"
             autoFocus
           />
 
@@ -79,62 +78,57 @@ export function StationRequestBanner({
               <button
                 type="button"
                 onClick={handleClear}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-amber-200/12 bg-[#1A1612] px-3.5 py-2 text-xs font-medium text-[#CEC4B4] hover:border-amber-400/35 hover:text-[#F6EFE1]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[3px] border border-[#B59445] px-3 py-1 font-mono text-xs font-bold text-[#6E4809] hover:bg-black/5"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Clear Request
+                Clear
               </button>
             ) : (
-              <span className="text-xs text-[#A99F8F]">Broadcasts at the top for the whole family</span>
+              <span className="text-xs text-[#6E5422]">Pinned above the stereo for the family</span>
             )}
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="min-h-[42px] rounded-xl px-3.5 py-2 text-xs font-medium text-[#BEB4A4] hover:bg-white/5 hover:text-[#F6EFE1]"
+                className="min-h-[38px] px-3 font-mono text-xs font-bold text-[#5E471E]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="tactile-btn min-h-[42px] rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-[#14110E] hover:bg-amber-400"
+                className="min-h-[38px] rounded-[3px] bg-[#1D160C] px-4 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#F7E8B5]"
               >
-                Put On Air
+                Pin Request
               </button>
             </div>
           </div>
         </form>
       ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-500/15 text-amber-300">
-              <Megaphone className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              {request ? (
-                <p className="text-sm leading-relaxed text-[#F6EFE1]">
-                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
-                    Dad&apos;s Request:
-                  </span>{' '}
-                  <span>{request.text}</span>
-                </p>
-              ) : (
-                <p className="text-sm text-[#BEB4A4]">
-                  Request line is open — post a theme or memory prompt for the family to drop songs to.
-                </p>
-              )}
-            </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <span className="block font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#8A4E04]">
+              DAD&apos;S REQUEST LINE
+            </span>
+            {request ? (
+              <p className="font-hand mt-0.5 text-2xl font-bold leading-snug text-[#1C1408]">
+                &ldquo;{request.text}&rdquo;
+              </p>
+            ) : (
+              <p className="mt-0.5 text-sm font-medium text-[#5A451E]">
+                Post a song request or memory prompt for the family to drop tracks to.
+              </p>
+            )}
           </div>
 
           {isDad && (
             <button
               type="button"
               onClick={openEditor}
-              className="tactile-btn inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 self-start whitespace-nowrap rounded-xl border border-amber-400/35 bg-[#221C16] px-3.5 py-2 text-xs font-semibold text-amber-200 hover:border-amber-300 hover:bg-[#2C241C] sm:self-center"
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-[3px] border border-[#1C1408] bg-[#1C1408] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#F7E8B5] hover:bg-[#332714] sm:self-center"
             >
               <PencilLine className="h-3.5 w-3.5" />
-              {request ? 'Edit Request' : 'Set Request'}
+              {request ? 'Edit Slip' : 'Pin Request'}
             </button>
           )}
         </div>

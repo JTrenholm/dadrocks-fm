@@ -21,56 +21,43 @@ export function StationHeader({
   const alertsActive = isPushSubscribed && notifyMode !== 'none';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-amber-200/12 bg-[#14110E]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Vintage Receiver Faceplate Badge */}
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                isPlaying
-                  ? 'bg-emerald-400 animate-stereo-glow'
-                  : 'bg-amber-400 animate-on-air-glow'
-              }`}
-            />
-            <span className="font-display text-xl font-semibold tracking-tight text-[#F6EFE1] whitespace-nowrap">
-              DadRocks.FM
+    <header className="sticky top-0 z-30 border-b-2 border-[#0B0907] bg-gradient-to-b from-[#2B2926] to-[#1D1B19] shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        {/* Engraved Metal Nameplate + Pilot Jewel Lamp */}
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className={`h-3 w-3 shrink-0 rounded-full border border-black/70 ${
+              isPlaying
+                ? 'bg-red-500 shadow-[0_0_10px_2px_rgba(239,68,68,0.9)]'
+                : 'bg-amber-400 animate-on-air-glow'
+            }`}
+          />
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-display text-2xl font-extrabold tracking-[0.06em] uppercase text-[#F4ECDD] whitespace-nowrap">
+              DADROCKS.FM
+            </span>
+            <span className="hidden font-mono text-[10px] font-semibold tracking-[0.2em] text-teal-300/80 uppercase sm:inline">
+              EST. 1976 · HI-FI
             </span>
           </div>
-
-          <span className="hidden items-center gap-1.5 rounded-md border border-amber-400/25 bg-[#0C0B09] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-amber-300 sm:inline-flex">
-            <span>19.76 FM</span>
-            {isPlaying && (
-              <>
-                <span className="text-amber-500/40">·</span>
-                <span className="text-emerald-300">STEREO</span>
-              </>
-            )}
-          </span>
         </div>
 
-        {/* Listener Pill + Alert Status + Settings */}
+        {/* Machined Listener Switch + Settings */}
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label={`Current listener ${currentMember.name} using ${currentApp.shortName}. Open settings`}
-            className="tactile-btn flex min-h-[42px] items-center gap-2 rounded-full border border-amber-200/15 bg-[#211C17] pl-1.5 pr-3 text-sm font-medium text-[#F6EFE1] hover:border-amber-400/45"
+            className="metal-key-dark flex min-h-[38px] items-center gap-2 rounded-md px-2.5 py-1 text-xs font-semibold text-[#F4ECDD]"
           >
-            <span
-              className={`flex h-7 w-7 items-center justify-center rounded-full font-mono text-[11px] font-bold ${
-                currentMember.isHost
-                  ? 'bg-amber-500 text-[#14110E]'
-                  : 'bg-amber-500/20 text-amber-300'
-              }`}
-            >
-              {currentMember.initials}
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              {currentMember.isHost ? 'HOST' : 'DJ'}
             </span>
-            <span className="max-w-[92px] truncate whitespace-nowrap">{currentMember.name}</span>
+            <span className="max-w-[88px] truncate whitespace-nowrap">{currentMember.name}</span>
             <span
               title={alertsActive ? 'Drop alerts active' : 'Drop alerts off'}
-              className={alertsActive ? 'text-emerald-300' : 'text-[#8B8172]'}
+              className={alertsActive ? 'text-teal-300' : 'text-[#8C8377]'}
             >
               {alertsActive ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
             </span>
@@ -80,9 +67,9 @@ export function StationHeader({
             type="button"
             onClick={onOpenSettings}
             aria-label="Station settings"
-            className="tactile-btn flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-amber-200/12 bg-[#211C17] text-[#C5BAA8] hover:border-amber-400/45 hover:text-amber-300"
+            className="metal-key-dark flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md text-[#CFC5B4] hover:text-amber-300"
           >
-            <Settings className="h-5 w-5" />
+            <Settings className="h-4 w-4" />
           </button>
         </div>
       </div>
