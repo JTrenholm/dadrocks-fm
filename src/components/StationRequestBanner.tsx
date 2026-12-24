@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PencilLine, Trash2, X } from 'lucide-react';
+import { Megaphone, PencilLine, Trash2, X } from 'lucide-react';
 import type { StationRequest } from '../types/radio';
 
 interface StationRequestBannerProps {
@@ -41,22 +41,23 @@ export function StationRequestBanner({
   return (
     <section
       aria-label="Station request"
-      className="relative rounded-[4px] border border-[#D4B86A] bg-[#F7E8B5] px-4 py-3 text-[#221A0E] shadow-[0_8px_18px_-10px_rgba(0,0,0,0.8)]"
+      className="rounded-xl border border-amber-400/25 bg-[#1D1813] px-4 py-3 sm:px-5"
     >
       {isEditing ? (
-        <form onSubmit={handleSubmit} className="space-y-2.5">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="station-request-input"
-              className="font-mono text-[10.5px] font-bold uppercase tracking-widest text-[#7C4A03]"
+              className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-300"
             >
-              STUDIO REQUEST SLIP · ON THE CONSOLE
+              <Megaphone className="h-3.5 w-3.5 shrink-0" />
+              Dad&apos;s Station Request
             </label>
             <button
               type="button"
               onClick={() => setIsEditing(false)}
               aria-label="Cancel editing station request"
-              className="flex h-8 w-8 items-center justify-center rounded hover:bg-black/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#B8AFA1] hover:bg-white/5 hover:text-[#EFE8DC]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -69,7 +70,7 @@ export function StationRequestBanner({
             onChange={(e) => setDraft(e.target.value)}
             maxLength={140}
             placeholder="e.g., Songs for a windows-down sunset drive"
-            className="min-h-[42px] w-full rounded-[3px] border border-[#B59445] bg-[#FFFBEB] px-3 py-2 text-sm font-medium text-[#1F170B] placeholder:text-[#8E7A4E] focus:border-[#1F170B] focus:outline-none"
+            className="min-h-[44px] w-full rounded-lg border border-amber-400/35 bg-[#12100E] px-3.5 py-2 text-sm text-[#EFE8DC] placeholder:text-[#7E766B] focus:border-amber-400 focus:outline-none"
             autoFocus
           />
 
@@ -78,57 +79,58 @@ export function StationRequestBanner({
               <button
                 type="button"
                 onClick={handleClear}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[3px] border border-[#B59445] px-3 py-1 font-mono text-xs font-bold text-[#6E4809] hover:bg-black/5"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#EFE8DC]/12 bg-[#171411] px-3 py-1.5 text-xs font-medium text-[#C2B9AB] hover:text-[#EFE8DC]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Clear
               </button>
             ) : (
-              <span className="text-xs text-[#6E5422]">Pinned above the stereo for the family</span>
+              <span className="text-xs text-[#9E9588]">Shown at the top for the whole family</span>
             )}
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="min-h-[38px] px-3 font-mono text-xs font-bold text-[#5E471E]"
+                className="min-h-[38px] px-3 text-xs font-medium text-[#B8AFA1] hover:text-[#EFE8DC]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="min-h-[38px] rounded-[3px] bg-[#1D160C] px-4 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#F7E8B5]"
+                className="hw-btn min-h-[38px] rounded-lg bg-[#EFE8DC] px-4 py-1.5 text-xs font-bold text-[#141210] hover:bg-white"
               >
-                Pin Request
+                Save Request
               </button>
             </div>
           </div>
         </form>
       ) : (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <span className="block font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#8A4E04]">
-              DAD&apos;S REQUEST LINE
-            </span>
-            {request ? (
-              <p className="font-hand mt-0.5 text-2xl font-bold leading-snug text-[#1C1408]">
-                &ldquo;{request.text}&rdquo;
-              </p>
-            ) : (
-              <p className="mt-0.5 text-sm font-medium text-[#5A451E]">
-                Post a song request or memory prompt for the family to drop tracks to.
-              </p>
-            )}
+          <div className="flex min-w-0 items-center gap-3">
+            <Megaphone className="h-4 w-4 shrink-0 text-amber-400" />
+            <div className="min-w-0">
+              {request ? (
+                <p className="text-sm text-[#EFE8DC]">
+                  <span className="font-semibold text-amber-300">Dad&apos;s Request:</span>{' '}
+                  <span>{request.text}</span>
+                </p>
+              ) : (
+                <p className="text-sm text-[#B8AFA1]">
+                  Post a song request or theme prompt for the family.
+                </p>
+              )}
+            </div>
           </div>
 
           {isDad && (
             <button
               type="button"
               onClick={openEditor}
-              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-[3px] border border-[#1C1408] bg-[#1C1408] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#F7E8B5] hover:bg-[#332714] sm:self-center"
+              className="hw-btn inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-amber-400/30 bg-[#262019] px-3 py-1.5 text-xs font-semibold text-amber-200 hover:border-amber-400/60 sm:self-center"
             >
               <PencilLine className="h-3.5 w-3.5" />
-              {request ? 'Edit Slip' : 'Pin Request'}
+              {request ? 'Edit Request' : 'Set Request'}
             </button>
           )}
         </div>

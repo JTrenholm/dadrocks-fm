@@ -266,63 +266,57 @@ export function DropCard({
 
   return (
     <article
-      className={`paper-jcard flex flex-col justify-between overflow-hidden rounded-[6px] transition-all ${
-        isPlayingThisDrop ? 'ring-2 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]' : ''
+      className={`cassette-card flex flex-col justify-between overflow-hidden rounded-2xl transition-colors ${
+        isPlayingThisDrop ? 'border-amber-400/60 ring-1 ring-amber-400/25' : ''
       }`}
     >
-      {/* Retro 70s J-Card Racing Stripe */}
-      <div className="retro-cassette-stripe h-2 w-full" />
-
-      {/* Printed Spine Metadata Strip */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#D6C7AE] bg-[#EAE0CC] px-4 py-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#4C4134]">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="rounded-[2px] bg-[#1C1713] px-1.5 py-0.5 text-[9.5px] text-[#F5ECD9]">
-            {drop.isOriginal ? 'LIVE TAKE' : 'SIDE A'}
-          </span>
-          <span className="truncate text-[#1C1713]">DJ {dj?.name ?? 'Family'}</span>
+      {/* Subtle Sleeve Spine Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#EFE8DC]/8 bg-[#171411] px-4 py-2 font-mono text-[10.5px]">
+        <div className="flex min-w-0 items-center gap-2 text-[#A99F91]">
+          <span className="font-semibold text-[#EFE8DC]">DJ {dj?.name ?? 'Family'}</span>
           <span aria-hidden="true" className="opacity-45">·</span>
-          <span className="shrink-0 font-normal">{formatRelativeTime(drop.createdAt)}</span>
+          <span className="shrink-0">{formatRelativeTime(drop.createdAt)}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           {drop.inVault ? (
-            <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#92400E] px-1.5 py-0.5 text-[9.5px] font-bold text-[#92400E]">
+            <span className="inline-flex items-center gap-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
               <Lock className="h-2.5 w-2.5" />
-              VAULTED
+              Vault
             </span>
           ) : isLastCall ? (
-            <span className="inline-flex items-center gap-1 rounded-[2px] bg-[#B93815] px-1.5 py-0.5 text-[9.5px] text-white">
+            <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
               <Clock className="h-2.5 w-2.5" />
-              {drop.daysLeft}D LEFT
+              {drop.daysLeft}d left
             </span>
           ) : isHeard ? (
-            <span className="inline-flex items-center gap-1 text-[9.5px] text-[#6E604F]">
-              <CheckCircle2 className="h-3 w-3 text-[#2E6F5E]" />
-              HEARD
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#8E8579]">
+              <CheckCircle2 className="h-3 w-3 text-amber-400/70" />
+              Heard
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-[2px] bg-[#166534] px-1.5 py-0.5 text-[9.5px] text-white">
-              NEW
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              New
             </span>
           )}
         </div>
       </div>
 
       <div className="p-4 sm:p-5">
-        {/* Album Sleeve Photo + Printed Track Credits */}
         <div className="flex items-start gap-4">
           {drop.isOriginal ? (
             <div
               aria-label={`Original take: ${drop.originalTag ?? 'Porch Take'}`}
-              className="analog-groove-surface flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-[4px] border-2 border-[#1C1713] bg-[#231D18] p-2 text-center shadow-md"
+              className="analog-groove-surface flex h-22 w-22 shrink-0 flex-col items-center justify-center rounded-xl border border-amber-400/30 bg-[#15120F] p-2 text-center"
             >
-              <Mic className="h-7 w-7 text-amber-400" />
-              <span className="mt-1.5 rounded-[2px] bg-amber-400 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#17120E]">
-                {drop.originalTag ?? 'Porch Take'}
+              <Mic className="h-6 w-6 text-amber-400" />
+              <span className="mt-1.5 font-mono text-[9.5px] font-semibold text-amber-200">
+                {drop.originalTag ?? 'Live Take'}
               </span>
             </div>
           ) : drop.coverArtUrl && !coverFailed ? (
-            <div className="h-24 w-24 shrink-0 overflow-hidden rounded-[4px] border-2 border-[#1C1713]/85 bg-[#1C1713] shadow-[3px_3px_0_rgba(28,23,19,0.25)]">
+            <div className="h-22 w-22 shrink-0 overflow-hidden rounded-xl border border-[#EFE8DC]/12 bg-[#141210]">
               <img
                 src={drop.coverArtUrl}
                 alt={`${drop.title} by ${drop.artist}`}
@@ -332,36 +326,34 @@ export function DropCard({
               />
             </div>
           ) : (
-            <div className="analog-groove-surface flex h-24 w-24 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#1C1713]/85 bg-[#231D18] text-amber-400 shadow-[3px_3px_0_rgba(28,23,19,0.2)]">
-              <Disc3 className="h-9 w-9" />
+            <div className="analog-groove-surface flex h-22 w-22 shrink-0 items-center justify-center rounded-xl border border-[#EFE8DC]/12 bg-[#171411] text-amber-400/75">
+              <Disc3 className="h-8 w-8" />
             </div>
           )}
 
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-2xl font-extrabold leading-tight tracking-wide uppercase text-[#1A1511]">
+            <h2 className="font-display text-lg font-semibold leading-snug text-[#EFE8DC]">
               {drop.title}
             </h2>
-            <p className="mt-0.5 text-sm font-semibold text-[#544738]">{drop.artist}</p>
+            <p className="mt-0.5 text-sm text-[#B8AFA1]">{drop.artist}</p>
 
             {pickedForNames && (
-              <div className="mt-2">
-                <span className="inline-block rounded-[2px] border border-[#B93815]/45 bg-[#B93815]/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wide text-[#9A2E10]">
-                  Dedicated to {pickedForNames}
-                </span>
-              </div>
+              <p className="mt-2 inline-block rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                Picked for {pickedForNames}
+              </p>
             )}
           </div>
         </div>
 
-        {/* Handwritten Sharpie Liner Note on Ruled Paper */}
+        {/* Clean Liner Note */}
         {drop.djIntroNote && (
-          <p className="jcard-ruled-note font-hand mt-3.5 rounded-r-[3px] px-3.5 py-2 text-[22px] font-bold leading-[27px] text-[#221B15]">
+          <p className="mt-3.5 border-l-2 border-amber-400/50 pl-3 text-sm italic leading-relaxed text-[#D8D0C3]">
             &ldquo;{drop.djIntroNote}&rdquo;
           </p>
         )}
 
-        {/* Primary Hardware Action Row */}
-        <div className="mt-4 space-y-3 border-t border-dashed border-[#C7B69B] pt-3.5">
+        {/* Controls Footer */}
+        <div className="mt-4 space-y-3 border-t border-[#EFE8DC]/8 pt-3.5">
           <div className="flex items-stretch gap-2">
             <button
               type="button"
@@ -371,16 +363,16 @@ export function DropCard({
                   ? `Pause ${drop.title}`
                   : `Play ${drop.title} by ${drop.artist}`
               }
-              className={`flex min-h-[46px] min-w-[54px] shrink-0 items-center justify-center rounded-[4px] border-2 border-[#1A1511] transition-transform active:translate-y-[1px] ${
+              className={`hw-btn flex min-h-[46px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border ${
                 isPlayingThisDrop
-                  ? 'bg-[#B93815] text-white'
-                  : 'bg-[#1D1814] text-amber-400 hover:bg-[#2C251F]'
+                  ? 'border-[#EFE8DC] bg-[#EFE8DC] text-[#141210]'
+                  : 'border-[#EFE8DC]/14 bg-[#26221D] text-amber-400 hover:border-amber-400/45'
               }`}
             >
               {isPlayingThisDrop ? (
-                <Pause className="h-5 w-5 fill-current" />
+                <Pause className="h-4 w-4 fill-current" />
               ) : (
-                <Play className="h-5 w-5 fill-current" />
+                <Play className="h-4 w-4 fill-current" />
               )}
             </button>
 
@@ -389,14 +381,13 @@ export function DropCard({
               target="_blank"
               rel="noopener noreferrer"
               onClick={onOpenExternalSong}
-              className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[4px] border-2 border-[#1A1511] bg-[#E5D8C0] px-3.5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-[#1A1511] transition-colors hover:bg-[#D9C7A7]"
+              className="hw-btn flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#EFE8DC]/14 bg-[#171411] px-4 py-2 text-sm font-semibold text-[#EFE8DC] hover:border-amber-400/45 hover:text-amber-200"
             >
               <span className="truncate">Open in {musicApp.shortName}</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
             </a>
           </div>
 
-          {/* Utility Row: Vault, Share, Delete */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {!drop.inVault ? (
@@ -404,9 +395,9 @@ export function DropCard({
                   type="button"
                   disabled={vaultBusy}
                   onClick={() => void handleVaultClick()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border border-[#C2B194] bg-[#FAF4E8] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#3C3227] hover:border-[#1A1511] disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#EFE8DC]/10 bg-[#171411] px-2.5 py-1 text-xs font-medium text-[#C2B9AB] hover:border-amber-400/35 hover:text-amber-200 disabled:opacity-50"
                 >
-                  {vaultBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3 text-[#B93815]" />}
+                  {vaultBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5 text-amber-400/80" />}
                   Lock in Vault
                 </button>
               ) : isDad ? (
@@ -414,9 +405,9 @@ export function DropCard({
                   type="button"
                   disabled={vaultBusy}
                   onClick={() => void handleVaultClick()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border border-[#92400E] bg-[#FEF3C7] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#92400E] disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 disabled:opacity-50"
                 >
-                  {vaultBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlock className="h-3 w-3" />}
+                  {vaultBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlock className="h-3.5 w-3.5" />}
                   Un-vault
                 </button>
               ) : null}
@@ -424,16 +415,16 @@ export function DropCard({
               <button
                 type="button"
                 onClick={() => void handleShareClick()}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border border-[#C2B194] bg-[#FAF4E8] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#3C3227] hover:border-[#1A1511]"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#EFE8DC]/10 bg-[#171411] px-2.5 py-1 text-xs font-medium text-[#C2B9AB] hover:border-amber-400/35 hover:text-amber-200"
               >
                 {shareFeedback ? (
                   <>
-                    <Check className="h-3 w-3 text-[#166534]" />
-                    <span>{shareFeedback}</span>
+                    <Check className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="text-amber-200">{shareFeedback}</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="h-3 w-3" />
+                    <Share2 className="h-3.5 w-3.5 text-[#968D80]" />
                     <span>Share</span>
                   </>
                 )}
@@ -447,16 +438,16 @@ export function DropCard({
                     type="button"
                     disabled={deleteBusy}
                     onClick={() => void handleDeleteConfirm()}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-[3px] bg-red-700 px-2.5 py-1 font-mono text-[10.5px] font-bold text-white"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white"
                   >
-                    {deleteBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    {deleteBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                     Confirm
                   </button>
                   <button
                     type="button"
                     disabled={deleteBusy}
                     onClick={() => setConfirmDelete(false)}
-                    className="min-h-[34px] px-2 font-mono text-[10.5px] font-semibold text-[#5E5040]"
+                    className="min-h-[34px] px-2 text-xs font-medium text-[#A99F91]"
                   >
                     Cancel
                   </button>
@@ -466,9 +457,9 @@ export function DropCard({
                   type="button"
                   onClick={() => setConfirmDelete(true)}
                   aria-label={`Delete ${drop.title}`}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-[3px] px-2 py-1 font-mono text-[10.5px] font-semibold text-[#7A6B59] hover:bg-red-700/10 hover:text-red-800"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#8E8579] hover:bg-red-500/10 hover:text-red-300"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3.5 w-3.5" />
                   Delete
                 </button>
               )
@@ -476,13 +467,13 @@ export function DropCard({
           </div>
 
           {vaultNotice && (
-            <p role="status" className="rounded-[3px] border border-[#B93815]/40 bg-[#FEE2E2] px-2.5 py-1.5 text-xs font-medium text-[#991B1B]">
+            <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               {vaultNotice}
             </p>
           )}
 
           {/* Reactions + 15s Voice Reply */}
-          <div className="space-y-2 border-t border-[#D6C7AE] pt-3">
+          <div className="space-y-2 border-t border-[#EFE8DC]/8 pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {REACTION_OPTIONS.map((reaction) => {
                 const matching = drop.replies.filter(
@@ -496,15 +487,15 @@ export function DropCard({
                     aria-pressed={reactedByMe}
                     disabled={pendingReaction === reaction}
                     onClick={() => void handleReactionClick(reaction)}
-                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                       reactedByMe
-                        ? 'border-[#1A1511] bg-[#1A1511] text-[#F5ECD9]'
-                        : 'border-[#C7B69B] bg-[#FAF4E8] text-[#3B3126] hover:border-[#1A1511]'
+                        ? 'border-amber-400/60 bg-amber-500/18 text-amber-200'
+                        : 'border-[#EFE8DC]/10 bg-[#171411] text-[#B8AFA1] hover:border-amber-400/35 hover:text-[#EFE8DC]'
                     }`}
                   >
                     <span>{reaction}</span>
                     {matching.length > 0 && (
-                      <span className="font-mono text-[10.5px] tabular-nums opacity-80">
+                      <span className="font-mono text-[10.5px] tabular-nums text-amber-300">
                         {matching.length}
                       </span>
                     )}
@@ -516,7 +507,7 @@ export function DropCard({
                 <button
                   type="button"
                   onClick={stopVoiceReplyRecording}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] bg-red-700 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-white"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-red-600 px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-white"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   <span>Stop {formatCountdown(replyRemainingSec)}</span>
@@ -526,16 +517,16 @@ export function DropCard({
                   type="button"
                   disabled={replyUploading}
                   onClick={() => void startVoiceReplyRecording()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border border-[#B93815] bg-[#B93815]/10 px-2.5 py-1 text-xs font-bold text-[#9A2E10] hover:bg-[#B93815] hover:text-white disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/12 px-2.5 py-1 text-xs font-semibold text-red-200 hover:bg-red-500/20 disabled:opacity-50"
                 >
                   {replyUploading ? (
                     <>
-                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span>Saving…</span>
                     </>
                   ) : (
                     <>
-                      <Mic className="h-3 w-3" />
+                      <Mic className="h-3.5 w-3.5" />
                       <span>15s Reply</span>
                     </>
                   )}
@@ -543,9 +534,7 @@ export function DropCard({
               )}
             </div>
 
-            {replyError && (
-              <p role="alert" className="text-xs font-semibold text-red-800">{replyError}</p>
-            )}
+            {replyError && <p role="alert" className="text-xs text-amber-300">{replyError}</p>}
 
             {voiceReplies.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -557,16 +546,16 @@ export function DropCard({
                       key={reply.id}
                       type="button"
                       onClick={() => onPlayVoiceReply(reply)}
-                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[3px] border px-2.5 py-1 text-xs font-bold ${
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
                         isPlayingReply
-                          ? 'border-[#1A1511] bg-[#B93815] text-white'
-                          : 'border-[#1A1511]/40 bg-[#E7DAC3] text-[#1A1511] hover:border-[#1A1511]'
+                          ? 'border-[#EFE8DC] bg-[#EFE8DC] text-[#141210]'
+                          : 'border-[#EFE8DC]/12 bg-[#161310] text-[#DCD3C4] hover:border-amber-400/40'
                       }`}
                     >
                       {isPlayingReply ? (
                         <Pause className="h-3 w-3 fill-current" />
                       ) : (
-                        <Play className="h-3 w-3 fill-current" />
+                        <Play className="h-3 w-3 fill-current text-amber-400" />
                       )}
                       <span>{replyAuthor}</span>
                       {reply.durationSec ? (
@@ -585,14 +574,14 @@ export function DropCard({
                 type="button"
                 aria-expanded={isEmbedOpen}
                 onClick={() => setIsEmbedOpen((open) => !open)}
-                className="flex min-h-[36px] w-full items-center justify-between rounded-[3px] px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-[#5A4D3E] hover:bg-black/5 hover:text-[#1A1511]"
+                className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-medium text-[#A99F91] hover:bg-white/[0.04] hover:text-[#EFE8DC]"
               >
                 <span>Play full song here</span>
                 {isEmbedOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>
 
               {isEmbedOpen && (
-                <div className="mt-2 overflow-hidden rounded-[4px] border border-[#1A1511]/30 bg-[#141210]">
+                <div className="mt-2 overflow-hidden rounded-xl border border-[#EFE8DC]/10 bg-[#12100E]">
                   {inlineEmbed.kind === 'apple' ? (
                     <iframe
                       src={inlineEmbed.src}
