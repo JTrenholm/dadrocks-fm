@@ -1,0 +1,6 @@
+{
+  "name": "DadRocks.FM",
+  "description": "Private late-night analog FM family radio station for sharing songs, DJ intros, and original porch takes.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

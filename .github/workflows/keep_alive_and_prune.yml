@@ -1,0 +1,52 @@
+name: Keep Supabase Alive and Prune Old Drops
+on:
+  schedule:
+    - cron: '0 9 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install @supabase/supabase-js
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          node -e '
+            const { createClient } = require("@supabase/supabase-js");
+            const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+            (async () => {
+              const { data: active, error } = await sb
+                .from("drops")
+                .select("id, intro_audio_path, expires_at, replies(audio_path)")
+                .eq("is_vaulted", false)
+                .order("created_at", { ascending: false });
+              if (error) throw error;
+              const now = new Date();
+              const toPrune = (active || []).filter((d, idx) =>
+                idx >= 60 || (d.expires_at && new Date(d.expires_at) < now)
+              );
+              if (!toPrune.length) {
+                console.log("Station fresh. Active un-vaulted:", (active || []).length);
+                return;
+              }
+              const paths = [];
+              for (const d of toPrune) {
+                if (d.intro_audio_path) paths.push(d.intro_audio_path);
+                for (const r of (d.replies || [])) {
+                  if (r.audio_path) paths.push(r.audio_path);
+                }
+              }
+              if (paths.length) {
+                await sb.storage.from("audio").remove(paths);
+              }
+              const ids = toPrune.map(d => d.id);
+              const { error: delErr } = await sb.from("drops").delete().in("id", ids);
+              if (delErr) throw delErr;
+              console.log("Pruned drops:", ids.length, "audio files:", paths.length);
+            })();
+          '
