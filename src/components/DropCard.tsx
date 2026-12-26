@@ -799,7 +799,7 @@ export function DropCard({
               <button
                 type="button"
                 aria-expanded={isEmbedOpen}
-                onClick={() => setIsEmbedOpen((open) => !open)}
+                onClick={() => setIsEmbedOpen((open) => { if (!open) onOpenExternalSong(); return !open; })}
                 className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]"
               >
                 <span>Play full song here</span>
@@ -822,7 +822,9 @@ export function DropCard({
                       src={inlineEmbed.src}
                       title={inlineEmbed.title}
                       height={inlineEmbed.height ?? 360}
-                      allow="autoplay; encrypted-media"
+                      allow="autoplay; encrypted-media; fullscreen"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
                       className="w-full border-0 bg-transparent"
                     />
                   ) : (
@@ -830,7 +832,8 @@ export function DropCard({
                       <iframe
                         src={inlineEmbed.src}
                         title={inlineEmbed.title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        referrerPolicy="strict-origin-when-cross-origin"
                         allowFullScreen
                         className="h-full w-full border-0"
                       />

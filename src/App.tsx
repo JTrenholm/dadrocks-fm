@@ -282,6 +282,26 @@ export default function App() {
     saveTheme(nextTheme);
   };
 
+  // Backfill local heard_drop_ids to Supabase if device has listens not yet synced
+  useEffect(() => {
+    if (!supabaseClient || !memberId || members.length === 0) return;
+    const me = members.find((m) => m.id === memberId);
+    if (!me) return;
+    const remoteIds = me.heardDropIds ?? [];
+    const localIds = heardByMember[memberId] ?? [];
+    if (localIds.length === 0) return;
+    const remoteSet = new Set(remoteIds);
+    if (!localIds.some((id) => !remoteSet.has(id))) return;
+
+    const merged = mergeHeardDropIds(remoteIds, localIds);
+    setMembers((prev) =>
+      prev.map((m) => (m.id === memberId ? { ...m, heardDropIds: merged } : m))
+    );
+    void updateMemberPreferences(supabaseClient, memberId, {
+      heard_drop_ids: merged,
+    }).catch(() => {});
+  }, [supabaseClient, memberId, members, heardByMember]);
+
   const currentHeardSet = useMemo(() => {
     if (!memberId) return new Set<string>();
     return new Set(heardByMember[memberId] ?? []);
