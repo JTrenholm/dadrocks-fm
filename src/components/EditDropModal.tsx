@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Bell,
   Check,
   ChevronDown,
   ChevronUp,
@@ -32,7 +33,11 @@ interface EditDropModalProps {
   isReplayingPreview: boolean;
   onReplayRecording: (url: string) => void;
   onStopReplayRecording: () => void;
-  onSave: (dropId: string, payload: UpdateDropTrackPayload) => Promise<void>;
+  onSave: (
+    dropId: string,
+    payload: UpdateDropTrackPayload,
+    options?: { notifyFamily: boolean }
+  ) => Promise<void>;
   onClose: () => void;
 }
 
@@ -72,6 +77,7 @@ export function EditDropModal({
   const [appleUrl, setAppleUrl] = useState('');
   const [amazonUrl, setAmazonUrl] = useState('');
 
+  const [notifyFamily, setNotifyFamily] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isFindingYt, setIsFindingYt] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -92,6 +98,7 @@ export function EditDropModal({
     setSpotifyUrl(drop.spotifyUrl ?? '');
     setAppleUrl(drop.appleUrl ?? '');
     setAmazonUrl(drop.amazonUrl ?? '');
+    setNotifyFamily(true);
     setShowAdvanced(false);
     setErrorMsg(null);
   }, [drop]);
@@ -237,17 +244,21 @@ export function EditDropModal({
         finalYtId = await findYouTubeVideoIdViaEdge(supabaseClient, cleanArtist, cleanTitle);
       }
 
-      await onSave(drop.id, {
-        title: cleanTitle,
-        artist: cleanArtist,
-        coverArtUrl: coverArtUrl.trim() || null,
-        previewUrl: previewUrl.trim() || null,
-        sourceUrl: sourceUrl.trim() || null,
-        spotifyUrl: spotifyUrl.trim() || null,
-        appleUrl: appleUrl.trim() || null,
-        amazonUrl: amazonUrl.trim() || null,
-        youtubeVideoId: finalYtId,
-      });
+      await onSave(
+        drop.id,
+        {
+          title: cleanTitle,
+          artist: cleanArtist,
+          coverArtUrl: coverArtUrl.trim() || null,
+          previewUrl: previewUrl.trim() || null,
+          sourceUrl: sourceUrl.trim() || null,
+          spotifyUrl: spotifyUrl.trim() || null,
+          appleUrl: appleUrl.trim() || null,
+          amazonUrl: amazonUrl.trim() || null,
+          youtubeVideoId: finalYtId,
+        },
+        { notifyFamily }
+      );
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save track changes.');
@@ -615,6 +626,24 @@ export function EditDropModal({
               </div>
             )}
           </div>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5">
+            <input
+              type="checkbox"
+              checked={notifyFamily}
+              onChange={(e) => setNotifyFamily(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-amber-400"
+            />
+            <div className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Bell className="h-3.5 w-3.5 text-amber-300" />
+                <span>Notify family that the listening link is fixed</span>
+              </span>
+              <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                Sends a push alert (including to DJ {djName}) so everyone knows it&apos;s ready to play.
+              </span>
+            </div>
+          </label>
 
           {errorMsg && (
             <p

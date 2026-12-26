@@ -1707,7 +1707,11 @@ export default function App() {
     };
   };
 
-  const handleUpdateDropTrack = async (dropId: string, payload: UpdateDropTrackPayload) => {
+  const handleUpdateDropTrack = async (
+    dropId: string,
+    payload: UpdateDropTrackPayload,
+    options?: { notifyFamily: boolean }
+  ) => {
     if (!supabaseClient) {
       throw new Error('Station connection is not ready.');
     }
@@ -1718,6 +1722,24 @@ export default function App() {
       queueRef.current = next;
       return next;
     });
+
+    if (options?.notifyFamily && memberId) {
+      const djName = getMemberById(members, updated.djMemberId)?.name ?? 'Family';
+      const taggedWithDj = Array.from(
+        new Set([...updated.taggedMemberIds, updated.djMemberId])
+      );
+      void triggerDropPushNotification(supabaseClient, {
+        memberId,
+        djName,
+        trackTitle: updated.title,
+        artistName: updated.artist,
+        taggedMemberIds: taggedWithDj,
+        isOriginal: Boolean(updated.isOriginal),
+        eventType: 'track_fixed',
+        customTitle: 'Listening Link Fixed - DadRocks.FM',
+        customBody: `DJ ${djName}'s "${updated.title}" by ${updated.artist} is fixed and ready to play!`,
+      });
+    }
   };
 
   const handleDeleteDrop = async (drop: RadioDrop) => {

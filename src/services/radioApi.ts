@@ -121,6 +121,9 @@ export async function triggerDropPushNotification(
     taggedMemberIds: MemberId[];
     isOriginal: boolean;
     testSelf?: boolean;
+    eventType?: 'new_drop' | 'track_fixed';
+    customTitle?: string;
+    customBody?: string;
   }
 ): Promise<{ sent: number }> {
   try {
