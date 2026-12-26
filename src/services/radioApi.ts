@@ -373,6 +373,46 @@ export async function createDropInSupabase(
   return mapDbDropToRadioDrop(data as DbDropRow);
 }
 
+export interface UpdateDropTrackPayload {
+  title: string;
+  artist: string;
+  coverArtUrl?: string | null;
+  previewUrl?: string | null;
+  sourceUrl?: string | null;
+  appleUrl?: string | null;
+  spotifyUrl?: string | null;
+  amazonUrl?: string | null;
+  youtubeVideoId?: string | null;
+}
+
+export async function updateDropTrackInSupabase(
+  client: SupabaseClient,
+  dropId: string,
+  payload: UpdateDropTrackPayload
+): Promise<RadioDrop> {
+  const { data, error } = await client
+    .from('drops')
+    .update({
+      track_title: payload.title.trim(),
+      artist_name: payload.artist.trim(),
+      artwork_url: payload.coverArtUrl?.trim() || null,
+      preview_url: payload.previewUrl?.trim() || null,
+      source_url: payload.sourceUrl?.trim() || null,
+      apple_url: payload.appleUrl?.trim() || null,
+      spotify_url: payload.spotifyUrl?.trim() || null,
+      amazon_url: payload.amazonUrl?.trim() || null,
+      youtube_video_id: payload.youtubeVideoId?.trim() || null,
+    })
+    .eq('id', dropId)
+    .select('id');
+
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('No drop row updated - check Supabase RLS UPDATE policy on drops.');
+  }
+  return await fetchSingleDropWithRelations(client, dropId);
+}
+
 export async function setDropVaultStatus(
   client: SupabaseClient,
   dropId: string,

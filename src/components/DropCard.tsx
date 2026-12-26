@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Ban,
+import { Wrench, Ban,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -52,6 +52,7 @@ interface DropCardProps {
   isDev?: boolean;
   isExcludedFromQueue?: boolean;
   onToggleExcludeFromQueue?: (dropId: string) => void;
+  onEditDrop?: (drop: RadioDrop) => void;
   onOpenExternalSong: () => void;
   onVoteVault: (
     drop: RadioDrop
@@ -97,6 +98,7 @@ export function DropCard({
   isDev = false,
   isExcludedFromQueue = false,
   onToggleExcludeFromQueue,
+  onEditDrop,
   onOpenExternalSong,
   onVoteVault,
   onDeleteDrop,
@@ -612,6 +614,18 @@ export function DropCard({
                 >
                   <Ban className="h-3.5 w-3.5 shrink-0" />
                   <span>{isExcludedFromQueue ? 'In Queue: Off' : 'Skip in Queue'}</span>
+                </button>
+              )}
+
+              {isDev && onEditDrop && (
+                <button
+                  type="button"
+                  onClick={() => onEditDrop(drop)}
+                  title="DEV: Fix song match, preview audio, or YouTube autoplay link"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                >
+                  <Wrench className="h-3.5 w-3.5 shrink-0" />
+                  <span>Fix Track</span>
                 </button>
               )}
             </div>

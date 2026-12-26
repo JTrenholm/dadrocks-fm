@@ -41,7 +41,9 @@ import {
   triggerDropPushNotification,
   updateMemberPreferences,
   updateStationRequestInSupabase,
+  updateDropTrackInSupabase,
   type CreateDropPayload,
+  type UpdateDropTrackPayload,
 } from './services/radioApi';
 import {
   DAILY_DROP_LIMIT,
@@ -117,6 +119,7 @@ import { SILENT_UNLOCK_WAV_DATA_URI } from './utils/wavGenerator';
 import { CompactDropRow } from './components/CompactDropRow';
 import { DropCard } from './components/DropCard';
 import { DropTrackModal } from './components/DropTrackModal';
+import { EditDropModal } from './components/EditDropModal';
 import { HeroPlayerCard } from './components/HeroPlayerCard';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnboardingSetup } from './components/OnboardingSetup';
@@ -240,6 +243,7 @@ export default function App() {
     loadCachedStationRequest()
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [editingDrop, setEditingDrop] = useState<RadioDrop | null>(null);
   const [devSyncError, setDevSyncError] = useState<string | null>(null);
   const [hiddenDjIds, setHiddenDjIds] = useState<string[]>(() => {
     try {
@@ -1695,6 +1699,19 @@ export default function App() {
     };
   };
 
+  const handleUpdateDropTrack = async (dropId: string, payload: UpdateDropTrackPayload) => {
+    if (!supabaseClient) {
+      throw new Error('Station connection is not ready.');
+    }
+    const updated = await updateDropTrackInSupabase(supabaseClient, dropId, payload);
+    setDrops((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setQueue((prev) => {
+      const next = prev.map((d) => (d.id === updated.id ? updated : d));
+      queueRef.current = next;
+      return next;
+    });
+  };
+
   const handleDeleteDrop = async (drop: RadioDrop) => {
     if (!supabaseClient || (!isDev && drop.djMemberId !== memberId)) return;
     await deleteDropInSupabase(supabaseClient, drop);
@@ -2344,6 +2361,7 @@ export default function App() {
                     isExcludedFromQueue={currentExcludedSet.has(drop.id)}
                     onToggleExcludeFromQueue={toggleExcludeDropFromQueue}
                     onDeleteDrop={handleDeleteDrop}
+                    onEditDrop={isDev ? setEditingDrop : undefined}
                     onToggleReaction={handleToggleReaction}
                     onSubmitVoiceReply={handleSubmitVoiceReply}
                     onPlayVoiceReply={handlePlayVoiceReply}
@@ -2418,6 +2436,7 @@ export default function App() {
                               isExcludedFromQueue={currentExcludedSet.has(drop.id)}
                     onToggleExcludeFromQueue={toggleExcludeDropFromQueue}
                     onDeleteDrop={handleDeleteDrop}
+                    onEditDrop={isDev ? setEditingDrop : undefined}
                               onToggleReaction={handleToggleReaction}
                               onSubmitVoiceReply={handleSubmitVoiceReply}
                               onPlayVoiceReply={handlePlayVoiceReply}
@@ -2546,6 +2565,17 @@ export default function App() {
         onStopReplayRecording={handleStopModalReplay}
         onSubmitDrop={handleSubmitNewDrop}
         onClose={() => setIsDropModalOpen(false)}
+      />
+
+      <EditDropModal
+        drop={editingDrop}
+        djName={editingDrop ? (getMemberById(members, editingDrop.djMemberId)?.name ?? 'Family') : 'Family'}
+        supabaseClient={supabaseClient}
+        isReplayingPreview={isReplayingModalClip}
+        onReplayRecording={handleReplayModalRecording}
+        onStopReplayRecording={handleStopModalReplay}
+        onSave={handleUpdateDropTrack}
+        onClose={() => setEditingDrop(null)}
       />
 
       <SettingsModal
