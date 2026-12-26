@@ -31,7 +31,7 @@ export const REACTION_OPTIONS: readonly string[] = [
 ] as const;
 
 export const MAX_VAULTED_DROPS = 250;
-export const DAILY_DROP_LIMIT = 3;
+export const DAILY_DROP_LIMIT = 10;
 export const VOICE_REPLY_MAX_SECONDS = 15;
 export const MAX_CUSTOM_REACTION_LENGTH = 24;
 

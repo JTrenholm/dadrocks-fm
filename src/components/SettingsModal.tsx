@@ -685,7 +685,7 @@ export function SettingsModal({
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
               {devModeEnabled
                 ? 'Unlimited drops, delete any drop, 1-click Vault, and PIN-free member switching are active.'
-                : 'DEV mode is off — viewing the normal family experience (3 drops/day, standard Vault votes, own-drop delete only).'}
+                : 'DEV mode is off — viewing the normal family experience (10 drops/day, standard Vault votes, own-drop delete only).'}
             </p>
             {devSyncError && (
               <p className="mt-2 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[11px] break-all text-amber-200">
