@@ -2,6 +2,15 @@ import { getAudioFileExtension } from './supabaseMappers';
 
 const KNOWN_AUDIO_EXTENSIONS = new Set(['m4a', 'mp3', 'wav', 'ogg', 'webm', 'aac']);
 
+function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 function sanitizeFilenamePart(value: string, fallback: string, maxLen: number): string {
   const cleaned = value
     .normalize('NFKD')
@@ -45,11 +54,6 @@ export function buildAudioDownloadFilename(params: {
   return `DadRocks-${djPart}-${titlePart}${suffixPart}.${ext}`;
 }
 
-/**
- * Downloads a cross-origin Supabase Storage audio clip as a Blob.
- * Uses native Web Share (`navigator.share({ files })`) on mobile/iOS when supported so iPhone
- * opens the native "Save to Files" sheet; falls back to an object-URL `<a download>` click.
- */
 export async function downloadAudioFile(params: {
   url: string;
   djName: string;
@@ -71,6 +75,7 @@ export async function downloadAudioFile(params: {
   });
 
   if (
+    isIosDevice() &&
     typeof File !== 'undefined' &&
     typeof navigator !== 'undefined' &&
     typeof navigator.share === 'function' &&
@@ -88,14 +93,13 @@ export async function downloadAudioFile(params: {
       try {
         await navigator.share({
           files: [file],
-          title: `${params.djName} — ${params.title}`,
+          title: `${params.djName} - ${params.title}`,
         });
         return 'shared';
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return 'shared';
         }
-        // Fall through to object-URL download if share fails
       }
     }
   }

@@ -1,8 +1,9 @@
-// Supabase Edge Function: resolve-music (v2.1)
-// Deploy manually via: supabase functions deploy resolve-music --no-verify-jwt
+// Supabase Edge Function: resolve-music (v2.1.1)
+// Deploy via Supabase Dashboard -> Edge Functions -> resolve-music -> Code -> Deploy
 
 declare const Deno: {
   serve: (handler: (req: Request) => Response | Promise<Response>) => void;
+  env: { get: (key: string) => string | undefined };
 };
 
 interface ResolvedMusicTrack {
@@ -21,12 +22,22 @@ interface ItunesTrackItem {
   trackId?: number;
   trackName?: string;
   artistName?: string;
-  collectionName?: string;
   artworkUrl100?: string;
   artworkUrl60?: string;
   previewUrl?: string;
   trackViewUrl?: string;
   kind?: string;
+}
+
+interface OdesliResult {
+  title: string;
+  artist: string;
+  artworkUrl: string | null;
+  appleTrackId: string | null;
+  appleUrl: string | null;
+  spotifyUrl: string | null;
+  amazonUrl: string | null;
+  youtubeVideoId: string | null;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -61,10 +72,7 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
+    return await fetch(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -96,11 +104,16 @@ function extractMetaContent(html: string, key: string): string | null {
   ];
   for (const regex of patterns) {
     const match = html.match(regex);
-    if (match?.[1]) {
-      return decodeHtmlEntities(match[1]);
-    }
+    if (match?.[1]) return decodeHtmlEntities(match[1]);
   }
   return null;
+}
+
+function extractCanonicalLink(html: string): string | null {
+  const m1 = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["'][^>]*>/i);
+  if (m1?.[1]) return decodeHtmlEntities(m1[1]);
+  const m2 = html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["'][^>]*>/i);
+  return m2?.[1] ? decodeHtmlEntities(m2[1]) : null;
 }
 
 function extractHtmlTitle(html: string): string | null {
@@ -150,6 +163,14 @@ function computeTokenOverlap(a: string[], b: string[]): number {
   return hits / Math.max(a.length, b.length);
 }
 
+function extractYouTubeIdFromString(url?: string | null): string | null {
+  if (!url) return null;
+  const match = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+  );
+  return match?.[1] ?? null;
+}
+
 function scoreItunesCandidate(
   item: ItunesTrackItem,
   targetTitle: string,
@@ -168,10 +189,6 @@ function scoreItunesCandidate(
 
   let score = 0;
 
-  // Title matching
-  const targetTitleTokens = tokenize(targetTitle);
-  const itemTitleTokens = tokenize(itemTitleRaw);
-
   if (normTargetTitle) {
     if (normItemTitle === normTargetTitle) {
       score += 70;
@@ -181,23 +198,19 @@ function scoreItunesCandidate(
     ) {
       score += 50;
     } else {
-      const titleOverlap = computeTokenOverlap(targetTitleTokens, itemTitleTokens);
+      const titleOverlap = computeTokenOverlap(tokenize(targetTitle), tokenize(itemTitleRaw));
       if (titleOverlap === 0) return -1000;
       score += Math.round(titleOverlap * 45);
     }
   }
 
-  // Artist matching (strict guard so short titles like "Cold" don't grab wrong artists)
   if (normTargetArtist) {
     const primaryTargetArtist = normTargetArtist.split(',')[0].trim();
     const targetArtistTokens = tokenize(primaryTargetArtist);
     const itemArtistTokens = tokenize(itemArtistRaw);
     const allTargetArtistTokens = tokenize(targetArtist);
 
-    if (
-      normItemArtist === normTargetArtist ||
-      normItemArtist === primaryTargetArtist
-    ) {
+    if (normItemArtist === normTargetArtist || normItemArtist === primaryTargetArtist) {
       score += 80;
     } else if (
       normItemArtist.includes(primaryTargetArtist) ||
@@ -209,48 +222,33 @@ function scoreItunesCandidate(
         computeTokenOverlap(targetArtistTokens, itemArtistTokens),
         computeTokenOverlap(allTargetArtistTokens, itemArtistTokens)
       );
-      if (overlap < 0.34) {
-        return -1000;
-      }
+      if (overlap < 0.34) return -1000;
       score += Math.round(overlap * 55);
     }
   }
 
-  // Penalize unwanted karaoke/tribute/instrumental/cover matches unless requested
   const lowerTitle = itemTitleRaw.toLowerCase();
   const lowerArtist = itemArtistRaw.toLowerCase();
   const lowerTarget = targetTitle.toLowerCase();
   const noiseWords = ['karaoke', 'tribute', 'lullaby', '8-bit', '8 bit', 'ringtone', 'made famous'];
   for (const word of noiseWords) {
-    if (
-      (lowerTitle.includes(word) || lowerArtist.includes(word)) &&
-      !lowerTarget.includes(word)
-    ) {
+    if ((lowerTitle.includes(word) || lowerArtist.includes(word)) && !lowerTarget.includes(word)) {
       score -= 80;
     }
   }
-  if (lowerTitle.includes('instrumental') && !lowerTarget.includes('instrumental')) {
-    score -= 35;
-  }
-  if (lowerTitle.includes('remix') && !lowerTarget.includes('remix')) {
-    score -= 20;
-  }
-
-  // Prefer candidates that actually have a 30s preview URL
-  if (item.previewUrl) {
-    score += 18;
-  }
+  if (lowerTitle.includes('instrumental') && !lowerTarget.includes('instrumental')) score -= 35;
+  if (lowerTitle.includes('remix') && !lowerTarget.includes('remix')) score -= 20;
+  if (item.previewUrl) score += 18;
 
   return score;
 }
 
-async function queryItunesSongs(
-  params: Record<string, string>
-): Promise<ItunesTrackItem[]> {
+async function queryItunesSongs(params: Record<string, string>): Promise<ItunesTrackItem[]> {
   try {
     const searchParams = new URLSearchParams({
       media: 'music',
       entity: 'song',
+      country: 'US',
       limit: '25',
       ...params,
     });
@@ -270,7 +268,7 @@ async function queryItunesSongs(
 async function lookupItunesById(trackId: string): Promise<ItunesTrackItem | null> {
   try {
     const res = await fetchWithTimeout(
-      `https://itunes.apple.com/lookup?id=${encodeURIComponent(trackId)}`,
+      `https://itunes.apple.com/lookup?id=${encodeURIComponent(trackId)}&country=US`,
       { headers: { Accept: 'application/json' } },
       6000
     );
@@ -295,9 +293,7 @@ function pickBestItunesCandidate(
   let best: { item: ItunesTrackItem; score: number } | null = null;
   for (const item of items) {
     const score = scoreItunesCandidate(item, targetTitle, targetArtist);
-    if (score > (best?.score ?? -999)) {
-      best = { item, score };
-    }
+    if (score > (best?.score ?? -999)) best = { item, score };
   }
   const minThreshold = targetArtist.trim() ? 85 : 45;
   if (!best || best.score < minThreshold) return null;
@@ -313,11 +309,9 @@ async function findBestItunesMatch(
   const combinedTerm = `${cleanTitle} ${cleanArtist}`.trim();
   if (!combinedTerm) return null;
 
-  // Pass 1: Combined query with limit=25
   const combinedCandidates = await queryItunesSongs({ term: combinedTerm, limit: '25' });
   let best = pickBestItunesCandidate(combinedCandidates, cleanTitle, cleanArtist);
 
-  // Pass 2: Artist-scoped retry (great for short titles like "Cold" or indie tracks like "Famous")
   if (cleanArtist && (!best || !best.item.previewUrl)) {
     const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
     const artistCandidates = await queryItunesSongs({
@@ -369,15 +363,68 @@ async function handleQuerySearch(query: string): Promise<ResolvedMusicTrack[]> {
     }
   }
 
-  return Array.from(deduped.values())
-    .slice(0, 10)
-    .map(mapItunesToTrack);
+  return Array.from(deduped.values()).slice(0, 10).map(mapItunesToTrack);
+}
+
+async function lookupOdesli(url: string): Promise<OdesliResult | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.song.link/v1-alpha.1/links?url=${encodeURIComponent(url)}&userCountry=US`,
+      { headers: { Accept: 'application/json' } },
+      5500
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      entityUniqueId?: string;
+      entitiesByUniqueId?: Record<
+        string,
+        { title?: string; artistName?: string; thumbnailUrl?: string }
+      >;
+      linksByPlatform?: Record<string, { url?: string; entityUniqueId?: string }>;
+    };
+
+    const entities = data.entitiesByUniqueId ?? {};
+    const links = data.linksByPlatform ?? {};
+    const primary =
+      (data.entityUniqueId ? entities[data.entityUniqueId] : undefined) ??
+      Object.values(entities).find((e) => e?.title && e?.artistName);
+
+    const appleEntityKey = links.appleMusic?.entityUniqueId ?? links.itunes?.entityUniqueId ?? '';
+    const appleIdMatch = appleEntityKey.match(/::(\d+)$/);
+    const ytUrl = links.youtube?.url ?? links.youtubeMusic?.url ?? null;
+
+    return {
+      title: primary?.title?.trim() ?? '',
+      artist: primary?.artistName?.trim() ?? '',
+      artworkUrl: primary?.thumbnailUrl ?? null,
+      appleTrackId: appleIdMatch?.[1] ?? null,
+      appleUrl: links.appleMusic?.url ?? links.itunes?.url ?? null,
+      spotifyUrl: links.spotify?.url ?? null,
+      amazonUrl: links.amazonMusic?.url ?? null,
+      youtubeVideoId: extractYouTubeIdFromString(ytUrl),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function cleanSmuleCanonicalUrl(candidate: string): string {
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.hostname.toLowerCase().endsWith('smule.com')) {
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+    }
+  } catch {
+    // Keep original
+  }
+  return candidate;
 }
 
 async function resolveSmuleUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
   let trackTitle = 'Shared Track';
   let artistName = 'Smule Recording';
   let artworkUrl: string | null = null;
+  let canonicalUrl = cleanSmuleCanonicalUrl(rawUrl);
 
   try {
     const res = await fetchWithTimeout(
@@ -385,8 +432,16 @@ async function resolveSmuleUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
       { headers: BROWSER_HEADERS, redirect: 'follow' },
       7000
     );
+    if (res.url) {
+      canonicalUrl = cleanSmuleCanonicalUrl(res.url);
+    }
     if (res.ok) {
       const html = await res.text();
+      const ogUrl = extractMetaContent(html, 'og:url') || extractCanonicalLink(html);
+      if (ogUrl && /\/(?:recording|sing-recording)\//i.test(ogUrl)) {
+        canonicalUrl = cleanSmuleCanonicalUrl(ogUrl);
+      }
+
       const ogTitle = extractMetaContent(html, 'og:title') || extractHtmlTitle(html) || '';
       const ogImage = extractMetaContent(html, 'og:image');
       const ogDesc = extractMetaContent(html, 'og:description') || '';
@@ -395,28 +450,24 @@ async function resolveSmuleUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
 
       const cleanedTitle = ogTitle
         .replace(/\s*\|\s*Smule.*$/i, '')
-        .replace(/\s*[-–—]\s*Smule.*$/i, '')
+        .replace(/\s*[-\u2013\u2014]\s*Smule.*$/i, '')
         .replace(/\s+on\s+Smule\s*$/i, '')
         .trim();
 
-      const recordedByMatch =
-        cleanedTitle.match(/^(.+?)\s+recorded\s+by\s+(.+)$/i) ||
-        ogDesc.match(/recorded\s+by\s+([^.!,\n]+)/i);
+      const titleRecordedBy = cleanedTitle.match(/^(.+?)\s+recorded\s+by\s+(.+)$/i);
+      const descRecordedBy = ogDesc.match(/recorded\s+by\s+([^.!,\n]+)/i);
 
-      if (cleanedTitle.match(/^(.+?)\s+recorded\s+by\s+(.+)$/i)) {
-        const m = cleanedTitle.match(/^(.+?)\s+recorded\s+by\s+(.+)$/i);
-        if (m?.[1]) trackTitle = m[1].trim();
-        if (m?.[2]) artistName = m[2].trim();
+      if (titleRecordedBy) {
+        if (titleRecordedBy[1]) trackTitle = titleRecordedBy[1].trim();
+        if (titleRecordedBy[2]) artistName = titleRecordedBy[2].trim();
       } else if (cleanedTitle) {
-        const dashParts = cleanedTitle.split(/\s+[-–—]\s+/);
+        const dashParts = cleanedTitle.split(/\s+[-\u2013\u2014]\s+/);
         if (dashParts.length >= 2) {
           trackTitle = dashParts[0].trim();
-          artistName = recordedByMatch?.[1]?.trim() || dashParts.slice(1).join(' - ').trim();
+          artistName = descRecordedBy?.[1]?.trim() || dashParts.slice(1).join(' - ').trim();
         } else {
           trackTitle = cleanedTitle;
-          if (recordedByMatch?.[1]) {
-            artistName = recordedByMatch[1].trim();
-          }
+          if (descRecordedBy?.[1]) artistName = descRecordedBy[1].trim();
         }
       }
     }
@@ -429,7 +480,7 @@ async function resolveSmuleUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
     artistName,
     artworkUrl,
     previewUrl: null,
-    sourceUrl: rawUrl,
+    sourceUrl: canonicalUrl,
     appleUrl: null,
     spotifyUrl: null,
     amazonUrl: null,
@@ -444,6 +495,7 @@ async function resolveDirectCustomAudioUrl(
   let trackTitle = 'Shared Track';
   let artistName: string = platformName;
   let artworkUrl: string | null = null;
+  let finalUrl = rawUrl;
 
   try {
     const res = await fetchWithTimeout(
@@ -451,6 +503,7 @@ async function resolveDirectCustomAudioUrl(
       { headers: BROWSER_HEADERS, redirect: 'follow' },
       7000
     );
+    if (res.url) finalUrl = res.url;
     if (res.ok) {
       const html = await res.text();
       const ogTitle = extractMetaContent(html, 'og:title') || extractHtmlTitle(html) || '';
@@ -485,7 +538,7 @@ async function resolveDirectCustomAudioUrl(
     artistName,
     artworkUrl,
     previewUrl: null,
-    sourceUrl: rawUrl,
+    sourceUrl: finalUrl,
     appleUrl: null,
     spotifyUrl: null,
     amazonUrl: null,
@@ -499,9 +552,7 @@ function findSpotifyTrackEntity(node: unknown, depth = 0): Record<string, unknow
 
   if (
     typeof obj.name === 'string' &&
-    (obj.type === 'track' ||
-      typeof obj.audioPreview === 'object' ||
-      Array.isArray(obj.artists))
+    (obj.type === 'track' || typeof obj.audioPreview === 'object' || Array.isArray(obj.artists))
   ) {
     return obj;
   }
@@ -543,8 +594,7 @@ async function fetchSpotifyEmbedTrack(trackId: string): Promise<{
         const state = pageProps?.state as Record<string, unknown> | undefined;
         const data = state?.data as Record<string, unknown> | undefined;
         const entity =
-          (data?.entity as Record<string, unknown> | undefined) ??
-          findSpotifyTrackEntity(parsed);
+          (data?.entity as Record<string, unknown> | undefined) ?? findSpotifyTrackEntity(parsed);
 
         if (entity) {
           if (typeof entity.name === 'string') title = entity.name.trim();
@@ -554,7 +604,7 @@ async function fetchSpotifyEmbedTrack(trackId: string): Promise<{
             artist = entity.artists
               .map((a) =>
                 a && typeof a === 'object' && typeof (a as { name?: unknown }).name === 'string'
-                  ? ((a as { name: string }).name).trim()
+                  ? (a as { name: string }).name.trim()
                   : ''
               )
               .filter(Boolean)
@@ -571,16 +621,11 @@ async function fetchSpotifyEmbedTrack(trackId: string): Promise<{
           const visualId = entity.visualIdentity as
             | { image?: Array<{ url?: string }> }
             | undefined;
-          const coverArt = entity.coverArt as
-            | { sources?: Array<{ url?: string }> }
-            | undefined;
-          artworkUrl =
-            visualId?.image?.[0]?.url ??
-            coverArt?.sources?.[0]?.url ??
-            null;
+          const coverArt = entity.coverArt as { sources?: Array<{ url?: string }> } | undefined;
+          artworkUrl = visualId?.image?.[0]?.url ?? coverArt?.sources?.[0]?.url ?? null;
         }
       } catch {
-        // Continue to regex fallback below
+        // Continue to regex fallback
       }
     }
 
@@ -595,9 +640,7 @@ async function fetchSpotifyEmbedTrack(trackId: string): Promise<{
       const ogTitle = extractMetaContent(html, 'og:title');
       if (ogTitle) title = ogTitle.replace(/\s*\|\s*Spotify.*$/i, '').trim();
     }
-    if (!artworkUrl) {
-      artworkUrl = extractMetaContent(html, 'og:image');
-    }
+    if (!artworkUrl) artworkUrl = extractMetaContent(html, 'og:image');
 
     if (!title && !audioPreviewUrl) return null;
     return { title, artist, artworkUrl, audioPreviewUrl };
@@ -610,13 +653,16 @@ async function resolveSpotifyTrackUrl(
   canonicalUrl: string,
   trackId: string
 ): Promise<ResolvedMusicTrack> {
-  const embed = await fetchSpotifyEmbedTrack(trackId);
-  let title = embed?.title ?? '';
-  let artist = embed?.artist ?? '';
-  let artworkUrl = embed?.artworkUrl ?? null;
+  const [embed, odesli] = await Promise.all([
+    fetchSpotifyEmbedTrack(trackId),
+    lookupOdesli(canonicalUrl),
+  ]);
+
+  let title = embed?.title || odesli?.title || '';
+  const artist = embed?.artist || odesli?.artist || '';
+  let artworkUrl = embed?.artworkUrl || odesli?.artworkUrl || null;
   const spotifyPreviewUrl = embed?.audioPreviewUrl ?? null;
 
-  // Fallback to Spotify oEmbed if embed did not provide title/artwork
   if (!title || !artworkUrl) {
     try {
       const oembedRes = await fetchWithTimeout(
@@ -625,10 +671,7 @@ async function resolveSpotifyTrackUrl(
         5000
       );
       if (oembedRes.ok) {
-        const data = (await oembedRes.json()) as {
-          title?: string;
-          thumbnail_url?: string;
-        };
+        const data = (await oembedRes.json()) as { title?: string; thumbnail_url?: string };
         if (!title && data.title) title = data.title.trim();
         if (!artworkUrl && data.thumbnail_url) artworkUrl = data.thumbnail_url;
       }
@@ -637,8 +680,14 @@ async function resolveSpotifyTrackUrl(
     }
   }
 
-  // Enrich with iTunes (using stronger 25-result + artist-scoped retry)
-  const itunes = title ? await findBestItunesMatch(title, artist) : null;
+  let itunes: ItunesTrackItem | null = null;
+  if (odesli?.appleTrackId) {
+    itunes = await lookupItunesById(odesli.appleTrackId);
+  }
+  if ((!itunes || !itunes.previewUrl) && title) {
+    const searched = await findBestItunesMatch(title, artist);
+    if (searched) itunes = searched;
+  }
 
   return {
     trackTitle: title || itunes?.trackName || 'Shared Track',
@@ -646,70 +695,60 @@ async function resolveSpotifyTrackUrl(
     artworkUrl: artworkUrl || upgradeItunesArtwork(itunes?.artworkUrl100) || null,
     previewUrl: itunes?.previewUrl || spotifyPreviewUrl || null,
     sourceUrl: canonicalUrl,
-    spotifyUrl: canonicalUrl,
-    appleUrl: itunes?.trackViewUrl || null,
-    amazonUrl: null,
-    youtubeVideoId: null,
+    spotifyUrl: odesli?.spotifyUrl || canonicalUrl,
+    appleUrl: odesli?.appleUrl || itunes?.trackViewUrl || null,
+    amazonUrl: odesli?.amazonUrl || null,
+    youtubeVideoId: odesli?.youtubeVideoId || null,
   };
 }
 
-function extractYouTubeVideoId(parsed: URL): string | null {
-  const host = parsed.hostname.toLowerCase();
-  if (host === 'youtu.be') {
-    const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-  }
-  if (host.includes('youtube.com')) {
-    const v = parsed.searchParams.get('v');
-    if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
-    const shortsMatch = parsed.pathname.match(/\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/);
-    if (shortsMatch?.[1]) return shortsMatch[1];
-  }
-  return null;
-}
-
-async function resolveYouTubeUrl(
-  finalUrl: string,
-  videoId: string
-): Promise<ResolvedMusicTrack> {
-  let rawTitle = '';
-  let rawAuthor = '';
-  let artworkUrl: string | null = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-  try {
-    const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    const res = await fetchWithTimeout(
+async function resolveYouTubeUrl(finalUrl: string, videoId: string): Promise<ResolvedMusicTrack> {
+  const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const [oembed, odesli] = await Promise.all([
+    fetchWithTimeout(
       `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
       { headers: { Accept: 'application/json' } },
       5000
-    );
-    if (res.ok) {
-      const data = (await res.json()) as {
-        title?: string;
-        author_name?: string;
-        thumbnail_url?: string;
-      };
-      rawTitle = data.title?.trim() ?? '';
-      rawAuthor = (data.author_name ?? '')
-        .replace(/\s*-\s*Topic$/i, '')
-        .replace(/VEVO$/i, '')
-        .trim();
-      if (data.thumbnail_url) artworkUrl = data.thumbnail_url;
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null) as Promise<{
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    } | null>,
+    lookupOdesli(watchUrl),
+  ]);
+
+  let title = odesli?.title || '';
+  let artist = odesli?.artist || '';
+  const artworkUrl =
+    odesli?.artworkUrl || oembed?.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+  if (!title && oembed?.title) {
+    const cleaned = stripParentheticalNoise(oembed.title.trim());
+    const dashSplit = cleaned.split(/\s+[-\u2013\u2014]\s+/);
+    if (dashSplit.length >= 2) {
+      artist = artist || dashSplit[0].trim();
+      title = dashSplit.slice(1).join(' - ').trim();
+    } else {
+      title = cleaned;
+      artist =
+        artist ||
+        (oembed.author_name ?? '')
+          .replace(/\s*-\s*Topic$/i, '')
+          .replace(/VEVO$/i, '')
+          .trim();
     }
-  } catch {
-    // Ignore
   }
 
-  let title = stripParentheticalNoise(rawTitle);
-  let artist = rawAuthor;
-
-  const dashSplit = title.split(/\s+[-–—]\s+/);
-  if (dashSplit.length >= 2) {
-    artist = dashSplit[0].trim();
-    title = dashSplit.slice(1).join(' - ').trim();
+  let itunes: ItunesTrackItem | null = null;
+  if (odesli?.appleTrackId) {
+    itunes = await lookupItunesById(odesli.appleTrackId);
   }
-
-  const itunes = title ? await findBestItunesMatch(title, artist) : null;
+  if ((!itunes || !itunes.previewUrl) && title) {
+    const searched = await findBestItunesMatch(title, artist);
+    if (searched) itunes = searched;
+  }
 
   return {
     trackTitle: title || itunes?.trackName || 'Shared Track',
@@ -717,9 +756,9 @@ async function resolveYouTubeUrl(
     artworkUrl: upgradeItunesArtwork(itunes?.artworkUrl100) || artworkUrl,
     previewUrl: itunes?.previewUrl || null,
     sourceUrl: finalUrl,
-    appleUrl: itunes?.trackViewUrl || null,
-    spotifyUrl: null,
-    amazonUrl: null,
+    appleUrl: odesli?.appleUrl || itunes?.trackViewUrl || null,
+    spotifyUrl: odesli?.spotifyUrl || null,
+    amazonUrl: odesli?.amazonUrl || null,
     youtubeVideoId: videoId,
   };
 }
@@ -729,66 +768,83 @@ async function resolveAppleMusicUrl(finalUrl: string, parsed: URL): Promise<Reso
   const songPathMatch = parsed.pathname.match(/\/song\/[^/]+\/(\d+)/i);
   const trackId = trackIdFromQuery || songPathMatch?.[1] || null;
 
-  if (trackId && /^\d+$/.test(trackId)) {
-    const lookedUp = await lookupItunesById(trackId);
-    if (lookedUp) {
-      return {
-        ...mapItunesToTrack(lookedUp),
-        sourceUrl: finalUrl,
-        appleUrl: finalUrl,
-      };
-    }
+  const [lookedUp, odesli] = await Promise.all([
+    trackId && /^\d+$/.test(trackId) ? lookupItunesById(trackId) : Promise.resolve(null),
+    lookupOdesli(finalUrl),
+  ]);
+
+  if (lookedUp) {
+    return {
+      ...mapItunesToTrack(lookedUp),
+      sourceUrl: finalUrl,
+      appleUrl: odesli?.appleUrl || finalUrl,
+      spotifyUrl: odesli?.spotifyUrl || null,
+      amazonUrl: odesli?.amazonUrl || null,
+      youtubeVideoId: odesli?.youtubeVideoId || null,
+    };
   }
 
-  return await resolveGenericMusicUrl(finalUrl, { appleUrl: finalUrl });
+  return await resolveGenericMusicUrl(finalUrl, { appleUrl: finalUrl }, odesli);
 }
 
 async function resolveGenericMusicUrl(
   finalUrl: string,
-  extraLinks: { appleUrl?: string; amazonUrl?: string; spotifyUrl?: string } = {}
+  extraLinks: { appleUrl?: string; amazonUrl?: string; spotifyUrl?: string } = {},
+  preloadedOdesli?: OdesliResult | null
 ): Promise<ResolvedMusicTrack> {
-  let title = '';
-  let artist = '';
-  let artworkUrl: string | null = null;
+  const odesli = preloadedOdesli !== undefined ? preloadedOdesli : await lookupOdesli(finalUrl);
 
-  try {
-    const res = await fetchWithTimeout(
-      finalUrl,
-      { headers: BROWSER_HEADERS, redirect: 'follow' },
-      7000
-    );
-    if (res.ok) {
-      const html = await res.text();
-      const ogTitle = extractMetaContent(html, 'og:title') || extractHtmlTitle(html) || '';
-      const ogDesc = extractMetaContent(html, 'og:description') || '';
-      artworkUrl = extractMetaContent(html, 'og:image');
+  let title = odesli?.title ?? '';
+  let artist = odesli?.artist ?? '';
+  let artworkUrl: string | null = odesli?.artworkUrl ?? null;
 
-      const cleaned = ogTitle
-        .replace(/\s*\|\s*(?:Amazon Music|Apple Music|Spotify|TIDAL|YouTube Music).*$/i, '')
-        .replace(/\s+on\s+(?:Amazon Music|Apple Music|Spotify|TIDAL).*$/i, '')
-        .trim();
+  if (!title || !artist) {
+    try {
+      const res = await fetchWithTimeout(
+        finalUrl,
+        { headers: BROWSER_HEADERS, redirect: 'follow' },
+        7000
+      );
+      if (res.ok) {
+        const html = await res.text();
+        const ogTitle = extractMetaContent(html, 'og:title') || extractHtmlTitle(html) || '';
+        const ogDesc = extractMetaContent(html, 'og:description') || '';
+        if (!artworkUrl) artworkUrl = extractMetaContent(html, 'og:image');
 
-      const byMatch = cleaned.match(/^(.+?)\s+by\s+(.+)$/i);
-      if (byMatch?.[1] && byMatch?.[2]) {
-        title = byMatch[1].trim();
-        artist = byMatch[2].trim();
-      } else {
-        const dashParts = cleaned.split(/\s+[-–—]\s+/);
-        if (dashParts.length >= 2) {
-          title = dashParts[0].trim();
-          artist = dashParts[1].trim();
+        const cleaned = ogTitle
+          .replace(/\s*\|\s*(?:Amazon Music|Apple Music|Spotify|TIDAL|YouTube Music).*$/i, '')
+          .replace(/\s+on\s+(?:Amazon Music|Apple Music|Spotify|TIDAL).*$/i, '')
+          .trim();
+
+        const byMatch = cleaned.match(/^(.+?)\s+by\s+(.+)$/i);
+        if (byMatch?.[1] && byMatch?.[2]) {
+          if (!title) title = byMatch[1].trim();
+          if (!artist) artist = byMatch[2].trim();
         } else {
-          title = cleaned;
-          const descBy = ogDesc.match(/by\s+([^·•|,\n]+)/i);
-          if (descBy?.[1]) artist = descBy[1].trim();
+          const dashParts = cleaned.split(/\s+[-\u2013\u2014]\s+/);
+          if (dashParts.length >= 2) {
+            if (!title) title = dashParts[0].trim();
+            if (!artist) artist = dashParts[1].trim();
+          } else if (cleaned) {
+            if (!title) title = cleaned;
+            const descBy = ogDesc.match(/by\s+([^\u00b7\u2022|,\n]+)/i);
+            if (!artist && descBy?.[1]) artist = descBy[1].trim();
+          }
         }
       }
+    } catch {
+      // Graceful fallback
     }
-  } catch {
-    // Graceful fallback
   }
 
-  const itunes = title ? await findBestItunesMatch(title, artist) : null;
+  let itunes: ItunesTrackItem | null = null;
+  if (odesli?.appleTrackId) {
+    itunes = await lookupItunesById(odesli.appleTrackId);
+  }
+  if ((!itunes || !itunes.previewUrl) && title) {
+    const searched = await findBestItunesMatch(title, artist);
+    if (searched) itunes = searched;
+  }
 
   return {
     trackTitle: title || itunes?.trackName || 'Shared Track',
@@ -796,10 +852,10 @@ async function resolveGenericMusicUrl(
     artworkUrl: artworkUrl || upgradeItunesArtwork(itunes?.artworkUrl100) || null,
     previewUrl: itunes?.previewUrl || null,
     sourceUrl: finalUrl,
-    appleUrl: extraLinks.appleUrl ?? itunes?.trackViewUrl ?? null,
-    spotifyUrl: extraLinks.spotifyUrl ?? null,
-    amazonUrl: extraLinks.amazonUrl ?? null,
-    youtubeVideoId: null,
+    appleUrl: extraLinks.appleUrl ?? odesli?.appleUrl ?? itunes?.trackViewUrl ?? null,
+    spotifyUrl: extraLinks.spotifyUrl ?? odesli?.spotifyUrl ?? null,
+    amazonUrl: extraLinks.amazonUrl ?? odesli?.amazonUrl ?? null,
+    youtubeVideoId: odesli?.youtubeVideoId ?? null,
   };
 }
 
@@ -836,21 +892,14 @@ async function resolveMusicUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
   try {
     parsed = new URL(trimmed);
   } catch {
-    return {
-      trackTitle: 'Shared Track',
-      artistName: 'Shared Link',
-      sourceUrl: trimmed,
-    };
+    return { trackTitle: 'Shared Track', artistName: 'Shared Link', sourceUrl: trimmed };
   }
 
   const initialHost = parsed.hostname.toLowerCase();
-
-  // 1. Smule fast-path (no iTunes lookup, exact sourceUrl preserved)
   if (initialHost === 'smule.com' || initialHost.endsWith('.smule.com')) {
     return await resolveSmuleUrl(trimmed);
   }
 
-  // Expand short URLs (spotify.link, spoti.fi, amzn.to, on.soundcloud.com, etc.)
   const finalUrl = await expandShortUrlIfNeeded(trimmed);
   let finalParsed = parsed;
   try {
@@ -870,7 +919,6 @@ async function resolveMusicUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
     return await resolveDirectCustomAudioUrl(finalUrl, 'Bandcamp');
   }
 
-  // 2. Spotify /embed/track/{id} parser
   if (host === 'open.spotify.com' || host === 'play.spotify.com') {
     const trackMatch = finalParsed.pathname.match(/\/track\/([A-Za-z0-9]+)/);
     if (trackMatch?.[1]) {
@@ -880,29 +928,43 @@ async function resolveMusicUrl(rawUrl: string): Promise<ResolvedMusicTrack> {
     return await resolveGenericMusicUrl(finalUrl, { spotifyUrl: finalUrl });
   }
 
-  // 3. Apple Music
   if (host === 'music.apple.com' || host.endsWith('.music.apple.com')) {
     return await resolveAppleMusicUrl(finalUrl, finalParsed);
   }
 
-  // 4. YouTube / YouTube Music
-  const ytId = extractYouTubeVideoId(finalParsed);
+  const ytId = extractYouTubeIdFromString(finalUrl);
   if (ytId) {
     return await resolveYouTubeUrl(finalUrl, ytId);
   }
 
-  // 5. Amazon Music
   if (host === 'music.amazon.com' || host.startsWith('music.amazon.')) {
     return await resolveGenericMusicUrl(finalUrl, { amazonUrl: finalUrl });
   }
 
-  // 6. Generic fallback
   return await resolveGenericMusicUrl(finalUrl);
 }
 
 async function findYouTubeVideoId(artist: string, title: string): Promise<string | null> {
   const searchTerm = `${artist} ${title} official audio`.trim();
   if (!searchTerm) return null;
+
+  const apiKey = (Deno.env.get('YOUTUBE_API_KEY') ?? '').trim();
+  if (apiKey) {
+    try {
+      const apiRes = await fetchWithTimeout(
+        `https://www.googleapis.com/youtube/v3/search?part=id&type=video&maxResults=1&q=${encodeURIComponent(searchTerm)}&key=${encodeURIComponent(apiKey)}`,
+        { headers: { Accept: 'application/json' } },
+        5000
+      );
+      if (apiRes.ok) {
+        const data = (await apiRes.json()) as { items?: Array<{ id?: { videoId?: string } }> };
+        const id = data.items?.[0]?.id?.videoId;
+        if (id) return id;
+      }
+    } catch {
+      // Fall through to HTML search
+    }
+  }
 
   try {
     const res = await fetchWithTimeout(

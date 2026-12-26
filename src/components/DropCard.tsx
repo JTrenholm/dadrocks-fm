@@ -480,7 +480,9 @@ export function DropCard({
                   ? `Pause ${drop.title}`
                   : `Play ${drop.title} by ${drop.artist}`
               }
-              className={`hw-btn flex min-h-[46px] min-w-[52px] shrink-0 items-center justify-center rounded-xl border ${
+              className={`hw-btn flex min-h-[46px] items-center justify-center gap-2 rounded-xl border ${
+                drop.isOriginal && !drop.sourceUrl ? 'flex-1 px-4 text-sm font-semibold' : 'min-w-[52px] shrink-0'
+              } ${
                 isPlayingThisDrop
                   ? 'btn-accent border-transparent'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--accent-text)] hover:border-[var(--accent-border)]'
@@ -491,18 +493,23 @@ export function DropCard({
               ) : (
                 <Play className="h-4 w-4 fill-current" />
               )}
+              {drop.isOriginal && !drop.sourceUrl && (
+                <span>{isPlayingThisDrop ? 'Pause Take' : 'Play Original Take'}</span>
+              )}
             </button>
 
-            <a
-              href={universalSongUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onOpenExternalSong}
-              className="hw-btn flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
-            >
-              <span className="truncate">{externalSongLabel}</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
-            </a>
+            {(!drop.isOriginal || Boolean(drop.sourceUrl)) && (
+              <a
+                href={universalSongUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onOpenExternalSong}
+                className="hw-btn flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
+              >
+                <span className="truncate">{externalSongLabel}</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
+              </a>
+            )}
           </div>
 
           {/* Dynamic Majority Vault / Un-vault Voting + Share + Delete */}

@@ -287,7 +287,7 @@ export function DropTrackModal({
             artistName: smuleArtist,
             artworkUrl: resolved?.artworkUrl ?? null,
             previewUrl: null,
-            sourceUrl: input,
+            sourceUrl: resolved?.sourceUrl || input,
             appleUrl: null,
             spotifyUrl: null,
             amazonUrl: null,
@@ -369,41 +369,45 @@ export function DropTrackModal({
         sourceUrl: raw,
       });
       setArtist((prev) => (prev.trim() ? prev : currentMember.name));
-      setOwnTakeLinkNotice('Smule link saved — enter your take title below.');
+      setOwnTakeLinkNotice('Smule link saved - enter your take title below.');
       return;
     }
 
     setIsResolvingOwnTakeLink(true);
     setOwnTakeLinkNotice(null);
 
-    void resolveMusicUrlViaEdge(supabaseClient, raw).then((resolved) => {
-      if (ownTakeLookupSeqRef.current !== seq) return;
-      setIsResolvingOwnTakeLink(false);
-      const resolvedTitle =
-        resolved && resolved.trackTitle && resolved.trackTitle !== 'Shared Track'
-          ? resolved.trackTitle
-          : '';
-      setSelectedTrack({
-        trackTitle: resolvedTitle || title.trim(),
-        artistName: currentMember.name,
-        artworkUrl: resolved?.artworkUrl ?? null,
-        previewUrl: null,
-        sourceUrl: raw,
-        appleUrl: null,
-        spotifyUrl: null,
-        amazonUrl: null,
-        youtubeVideoId: null,
+    const timer = window.setTimeout(() => {
+      void resolveMusicUrlViaEdge(supabaseClient, raw).then((resolved) => {
+        if (ownTakeLookupSeqRef.current !== seq) return;
+        setIsResolvingOwnTakeLink(false);
+        const resolvedTitle =
+          resolved && resolved.trackTitle && resolved.trackTitle !== 'Shared Track'
+            ? resolved.trackTitle
+            : '';
+        setSelectedTrack({
+          trackTitle: resolvedTitle || title.trim(),
+          artistName: currentMember.name,
+          artworkUrl: resolved?.artworkUrl ?? null,
+          previewUrl: null,
+          sourceUrl: resolved?.sourceUrl || raw,
+          appleUrl: null,
+          spotifyUrl: null,
+          amazonUrl: null,
+          youtubeVideoId: null,
+        });
+        if (resolvedTitle) {
+          setTitle(resolvedTitle);
+        }
+        setArtist((prev) => (prev.trim() ? prev : currentMember.name));
+        setOwnTakeLinkNotice(
+          resolvedTitle
+            ? 'Smule recording matched! Title & artwork pulled in.'
+            : 'Smule link attached - give your take a title below.'
+        );
       });
-      if (resolvedTitle) {
-        setTitle(resolvedTitle);
-      }
-      setArtist((prev) => (prev.trim() ? prev : currentMember.name));
-      setOwnTakeLinkNotice(
-        resolvedTitle
-          ? 'Smule recording matched! Title & artwork pulled in.'
-          : 'Smule link attached — give your take a title below.'
-      );
-    });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
   }, [isOpen, mode, ownTakeLinkInput, supabaseClient, currentMember.name]);
 
   if (!isOpen) return null;
@@ -473,6 +477,21 @@ export function DropTrackModal({
     } else {
       setPreviewingUrl(previewUrl);
       onReplayRecording(previewUrl);
+    }
+  };
+
+  const handlePasteOwnTakeLink = async () => {
+    setFormError(null);
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        setOwnTakeLinkNotice('Clipboard is empty - copy a Smule link first.');
+        return;
+      }
+      const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+      setOwnTakeLinkInput(urlMatch ? urlMatch[0] : text);
+    } catch {
+      setOwnTakeLinkNotice('Tap the Smule box and paste your copied link directly.');
     }
   };
 
@@ -714,7 +733,7 @@ export function DropTrackModal({
       return;
     }
 
-    if (!recordedBlob && !cleanNote) {
+    if (!recordedBlob && !cleanNote && !(mode === 'own_take' && ownTakeSourceUrl)) {
       setFormError('Record a quick DJ voice intro, or tap "Type a quick note instead" below.');
       return;
     }
@@ -959,22 +978,33 @@ export function DropTrackModal({
                 <label htmlFor="own-take-smule-link" className="block text-xs font-semibold text-[var(--text-secondary)]">
                   Or paste a Smule link (optional)
                 </label>
-                <div className="relative mt-1.5">
-                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
-                    {isResolvingOwnTakeLink ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
-                    ) : (
-                      <Link2 className="h-4 w-4 text-[var(--accent-text)]" />
-                    )}
-                  </span>
-                  <input
-                    id="own-take-smule-link"
-                    type="url"
-                    value={ownTakeLinkInput}
-                    onChange={(e) => setOwnTakeLinkInput(e.target.value)}
-                    placeholder="https://www.smule.com/recording/..."
-                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
-                  />
+                <div className="mt-1.5 flex items-stretch gap-2">
+                  <div className="relative flex-1">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
+                      {isResolvingOwnTakeLink ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
+                      ) : (
+                        <Link2 className="h-4 w-4 text-[var(--accent-text)]" />
+                      )}
+                    </span>
+                    <input
+                      id="own-take-smule-link"
+                      type="url"
+                      value={ownTakeLinkInput}
+                      onChange={(e) => setOwnTakeLinkInput(e.target.value)}
+                      placeholder="https://www.smule.com/recording/..."
+                      className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteOwnTakeLink()}
+                    title="Paste Smule link from clipboard"
+                    className="hw-btn inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 text-xs font-bold text-[var(--accent-text)] hover:brightness-110"
+                  >
+                    <Clipboard className="h-4 w-4 shrink-0" />
+                    <span>Paste Link</span>
+                  </button>
                 </div>
                 {ownTakeLinkNotice && (
                   <p className="mt-1.5 text-xs text-[var(--accent-text)]">{ownTakeLinkNotice}</p>
