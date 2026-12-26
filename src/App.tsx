@@ -253,7 +253,7 @@ export default function App() {
   const hiddenDjIdsRef = useRef<string[]>(hiddenDjIds);
   hiddenDjIdsRef.current = hiddenDjIds;
 
-  const isDev = useMemo(() => {
+  const isDevAccount = useMemo(() => {
     if (!memberId) return false;
     const matched = getMemberById(members, memberId);
     return (
@@ -262,7 +262,42 @@ export default function App() {
     );
   }, [memberId, members]);
 
+  const [devModeEnabled, setDevModeEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('dadrocks_dev_mode_enabled_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const isDev = isDevAccount && devModeEnabled;
+
+  const toggleDevMode = useCallback(() => {
+    setDevModeEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('dadrocks_dev_mode_enabled_v1', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   const [devSessionActive, setDevSessionActive] = useState(false);
+  const [excludedByMember, setExcludedByMember] = useState<Record<string, string[]>>(() => {
+    try {
+      const raw = window.localStorage.getItem('dadrocks_excluded_drops_v1');
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string[]>;
+      }
+      return {};
+    } catch {
+      return {};
+    }
+  });
 
   const toggleHiddenDj = useCallback((djId: string) => {
     setHiddenDjIds((prev) => {
@@ -350,11 +385,11 @@ export default function App() {
   }, [supabaseClient, memberId, members, heardByMember]);
 
   useEffect(() => {
-    if (!isDev || !memberId) return;
+    if (!isDevAccount || !memberId) return;
     const me = getMemberById(members, memberId);
     const pinOk = !me?.personalPin || verifiedMemberPins[me.id] === me.personalPin;
     if (pinOk) setDevSessionActive(true);
-  }, [isDev, memberId, members, verifiedMemberPins]);
+  }, [isDevAccount, memberId, members, verifiedMemberPins]);
 
   const currentHeardSet = useMemo(() => {
     if (!memberId) return new Set<string>();
@@ -393,6 +428,18 @@ export default function App() {
   dropsRef.current = drops;
   memberIdRef.current = memberId;
   currentHeardSetRef.current = currentHeardSet;
+
+  const currentExcludedSet = useMemo(() => {
+    if (!memberId) return new Set<string>();
+    const me = members.find((m) => m.id === memberId);
+    const ids =
+      me?.excludedDropIds !== undefined
+        ? me.excludedDropIds
+        : (excludedByMember[memberId] ?? []);
+    return new Set(ids);
+  }, [excludedByMember, memberId, members]);
+  const currentExcludedSetRef = useRef<ReadonlySet<string>>(currentExcludedSet);
+  currentExcludedSetRef.current = currentExcludedSet;
   supabaseClientRef.current = supabaseClient;
   stationFingerprintRef.current = stationFingerprint;
   activeReplyIdRef.current = activeReplyId;
@@ -472,10 +519,10 @@ export default function App() {
             : m
         );
         const prevSig = JSON.stringify(
-          membersRef.current.map((m) => [m.id, m.heardDropIds ?? [], m.personalPin ?? ''])
+          membersRef.current.map((m) => [m.id, m.heardDropIds ?? [], m.excludedDropIds ?? [], m.personalPin ?? ''])
         );
         const nextSig = JSON.stringify(
-          mergedLiveMembers.map((m) => [m.id, m.heardDropIds ?? [], m.personalPin ?? ''])
+          mergedLiveMembers.map((m) => [m.id, m.heardDropIds ?? [], m.excludedDropIds ?? [], m.personalPin ?? ''])
         );
         if (prevSig !== nextSig) {
           setMembers(mergedLiveMembers);
@@ -905,7 +952,7 @@ export default function App() {
     }
 
     playTunerSweep();
-    const eligibleDrops = hiddenDjIdsRef.current.length === 0 ? drops : drops.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId));
+    const eligibleDrops = drops.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId) && !currentExcludedSetRef.current.has(d.id));
     const orderedQueue = buildTagWeightedQueue(eligibleDrops, memberId, currentHeardSet);
     if (orderedQueue.length === 0) return;
 
@@ -934,7 +981,7 @@ export default function App() {
       }
 
       const orderedRest = buildTagWeightedQueue(
-        drops.filter((d) => d.id !== drop.id && !hiddenDjIdsRef.current.includes(d.djMemberId)),
+        drops.filter((d) => d.id !== drop.id && !hiddenDjIdsRef.current.includes(d.djMemberId) && !currentExcludedSetRef.current.has(d.id)),
         memberId,
         currentHeardSet
       );
@@ -1017,9 +1064,27 @@ export default function App() {
       return;
     }
 
-    const nextIdx = (queueIndexRef.current + 1) % queueRef.current.length;
-    startDropAtIndex(queueRef.current, nextIdx, 'queue');
-  }, [clearTransitionTimer, handleTuneIn, memberId, startDropAtIndex]);
+    const nextIdx = queueIndexRef.current + 1;
+    if (nextIdx < queueRef.current.length) {
+      startDropAtIndex(queueRef.current, nextIdx, 'queue');
+      return;
+    }
+
+    const eligible = dropsRef.current.filter(
+      (d) => !hiddenDjIdsRef.current.includes(d.djMemberId) && !currentExcludedSetRef.current.has(d.id)
+    );
+    const fresh = buildTagWeightedQueue(eligible, memberId, currentHeardSetRef.current);
+    if (fresh.length === 0) {
+      stopPlayback();
+      return;
+    }
+    const current = queueRef.current[queueIndexRef.current];
+    if (fresh.length > 1 && current && fresh[0].id === current.id) {
+      const first = fresh.shift();
+      if (first) fresh.push(first);
+    }
+    startDropAtIndex(fresh, 0, 'queue');
+  }, [clearTransitionTimer, handleTuneIn, memberId, startDropAtIndex, stopPlayback]);
 
   const handleAudioEnded = useCallback(() => {
     if (isModalReplayRef.current) {
@@ -1101,7 +1166,7 @@ export default function App() {
 
     if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
       const fresh = buildTagWeightedQueue(
-        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId)),
+        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId) && !currentExcludedSetRef.current.has(d.id)),
         memberIdRef.current,
         currentHeardSetRef.current
       );
@@ -1163,7 +1228,7 @@ export default function App() {
 
     if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
       const fresh = buildTagWeightedQueue(
-        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId)),
+        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId) && !currentExcludedSetRef.current.has(d.id)),
         memberIdRef.current,
         currentHeardSetRef.current
       );
@@ -1204,6 +1269,83 @@ export default function App() {
       const msg = err instanceof Error ? err.message : JSON.stringify(err);
       setDevSyncError(`heard_drop_ids test failed: ${msg}`);
       return `FAILED: ${msg}`;
+    }
+  }, [memberId, supabaseClient]);
+
+  const toggleExcludeDropFromQueue = useCallback(
+    (dropId: string) => {
+      if (!memberId) return;
+      const isExcluded = currentExcludedSetRef.current.has(dropId);
+      const nextList = isExcluded
+        ? Array.from(currentExcludedSetRef.current).filter((id) => id !== dropId)
+        : [...Array.from(currentExcludedSetRef.current), dropId];
+
+      currentExcludedSetRef.current = new Set(nextList);
+
+      setExcludedByMember((prev) => {
+        const nextMap = { ...prev, [memberId]: nextList };
+        try {
+          window.localStorage.setItem('dadrocks_excluded_drops_v1', JSON.stringify(nextMap));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return nextMap;
+      });
+
+      setMembers((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, excludedDropIds: nextList } : m))
+      );
+
+      if (supabaseClient) {
+        void updateMemberPreferences(supabaseClient, memberId, {
+          excluded_drop_ids: nextList,
+        }).catch(() => {});
+      }
+
+      if (!isExcluded && queueRef.current.some((d) => d.id === dropId)) {
+        const current = queueRef.current[queueIndexRef.current];
+        const filteredQueue = queueRef.current.filter((d) => d.id !== dropId);
+        if (current?.id === dropId) {
+          if (filteredQueue.length === 0) {
+            stopPlayback();
+          } else {
+            const nextIndex = Math.min(queueIndexRef.current, filteredQueue.length - 1);
+            startDropAtIndex(filteredQueue, nextIndex, playContextRef.current);
+          }
+        } else {
+          const removedBefore = queueRef.current
+            .slice(0, queueIndexRef.current)
+            .filter((d) => d.id === dropId).length;
+          const adjustedIdx = Math.max(0, queueIndexRef.current - removedBefore);
+          queueRef.current = filteredQueue;
+          queueIndexRef.current = adjustedIdx;
+          setQueue(filteredQueue);
+          setQueueIndex(adjustedIdx);
+        }
+      }
+    },
+    [memberId, startDropAtIndex, stopPlayback, supabaseClient]
+  );
+
+  const clearExcludedDrops = useCallback(() => {
+    if (!memberId) return;
+    currentExcludedSetRef.current = new Set();
+    setExcludedByMember((prev) => {
+      const nextMap = { ...prev, [memberId]: [] };
+      try {
+        window.localStorage.setItem('dadrocks_excluded_drops_v1', JSON.stringify(nextMap));
+      } catch {
+        // Ignore
+      }
+      return nextMap;
+    });
+    setMembers((prev) =>
+      prev.map((m) => (m.id === memberId ? { ...m, excludedDropIds: [] } : m))
+    );
+    if (supabaseClient) {
+      void updateMemberPreferences(supabaseClient, memberId, {
+        excluded_drop_ids: [],
+      }).catch(() => {});
     }
   }, [memberId, supabaseClient]);
 
@@ -1794,8 +1936,10 @@ export default function App() {
     hiddenDjIds.length === 0
       ? drops
       : drops.filter((d) => !hiddenDjIds.includes(d.djMemberId));
+  const queueEligibleDrops = djFilteredDrops.filter((d) => !currentExcludedSet.has(d.id));
+  const excludedDropsForMember = drops.filter((d) => currentExcludedSet.has(d.id));
   const { unheardTotal, unheardPickedForYou } = getUnheardStats(
-    djFilteredDrops,
+    queueEligibleDrops,
     currentMember.id,
     currentHeardSet
   );
@@ -1997,6 +2141,8 @@ export default function App() {
           onNextTrack={handleNextTrack}
           onStop={stopPlayback}
           onPlayDrop={handlePlaySingleDrop}
+          isActiveDropExcluded={Boolean(activeDrop && currentExcludedSet.has(activeDrop.id))}
+          onToggleExcludeDrop={toggleExcludeDropFromQueue}
           onOpenExternalSong={() => {
             pausePlayback();
             if (activeDrop) markDropHeard(activeDrop.id);
@@ -2195,6 +2341,8 @@ export default function App() {
                       markDropHeard(drop.id);
                     }}
                     onVoteVault={handleVoteVault}
+                    isExcludedFromQueue={currentExcludedSet.has(drop.id)}
+                    onToggleExcludeFromQueue={toggleExcludeDropFromQueue}
                     onDeleteDrop={handleDeleteDrop}
                     onToggleReaction={handleToggleReaction}
                     onSubmitVoiceReply={handleSubmitVoiceReply}
@@ -2267,7 +2415,9 @@ export default function App() {
                                 markDropHeard(drop.id);
                               }}
                               onVoteVault={handleVoteVault}
-                              onDeleteDrop={handleDeleteDrop}
+                              isExcludedFromQueue={currentExcludedSet.has(drop.id)}
+                    onToggleExcludeFromQueue={toggleExcludeDropFromQueue}
+                    onDeleteDrop={handleDeleteDrop}
                               onToggleReaction={handleToggleReaction}
                               onSubmitVoiceReply={handleSubmitVoiceReply}
                               onPlayVoiceReply={handlePlayVoiceReply}
@@ -2414,9 +2564,15 @@ export default function App() {
         chromeFallbackUrl={chromeFallbackLink}
         deckSfxEnabled={deckSfxEnabled}
         isDev={isDev}
-        canDevSwitch={devSessionActive}
+        canDevSwitch={devSessionActive && devModeEnabled}
+        showDevControls={isDevAccount || devSessionActive}
+        devModeEnabled={devModeEnabled}
+        onToggleDevMode={toggleDevMode}
         devSyncError={devSyncError}
         onTestHeardSync={handleTestHeardSync}
+        excludedDrops={excludedDropsForMember}
+        onRestoreExcludedDrop={toggleExcludeDropFromQueue}
+        onClearExcludedDrops={clearExcludedDrops}
         onSelectMember={handleSelectMemberInSettings}
         onUpdatePersonalPin={handleUpdatePersonalPin}
         onAddFamilyMember={handleAddFamilyMember}

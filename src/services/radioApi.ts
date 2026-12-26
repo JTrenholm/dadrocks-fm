@@ -218,6 +218,7 @@ export async function updateMemberPreferences(
   patch: {
     music_app?: MusicAppId;
     heard_drop_ids?: string[];
+    excluded_drop_ids?: string[];
     notify_mode?: NotifyMode;
     personal_pin?: string | null;
   }

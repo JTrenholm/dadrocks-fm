@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Ban,
   Bell,
   BellRing,
   Check,
@@ -18,7 +19,7 @@ import {
 import { MUSIC_APPS } from '../data/roster';
 import { IPHONE_SHARE_SHORTCUT_URL } from '../config/shareShortcut';
 import { THEME_PRESETS, type ThemeId } from '../data/themes';
-import type { FamilyMember, MemberId, MusicAppId, NotifyMode } from '../types/radio';
+import type { FamilyMember, MemberId, MusicAppId, NotifyMode, RadioDrop } from '../types/radio';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
@@ -38,8 +39,14 @@ interface SettingsModalProps {
   deckSfxEnabled: boolean;
   isDev?: boolean;
   canDevSwitch?: boolean;
+  showDevControls?: boolean;
+  devModeEnabled?: boolean;
+  onToggleDevMode?: () => void;
   devSyncError?: string | null;
   onTestHeardSync?: () => Promise<string>;
+  excludedDrops?: readonly RadioDrop[];
+  onRestoreExcludedDrop?: (dropId: string) => void;
+  onClearExcludedDrops?: () => void;
   onSelectMember: (memberId: MemberId, enteredPin?: string) => void;
   onUpdatePersonalPin: (memberId: MemberId, newPin: string | null) => Promise<void>;
   onAddFamilyMember: (name: string) => Promise<FamilyMember>;
@@ -77,8 +84,14 @@ export function SettingsModal({
   deckSfxEnabled,
   isDev = false,
   canDevSwitch = false,
+  showDevControls = false,
+  devModeEnabled = true,
+  onToggleDevMode,
   devSyncError = null,
   onTestHeardSync,
+  excludedDrops = [],
+  onRestoreExcludedDrop,
+  onClearExcludedDrops,
   onSelectMember,
   onUpdatePersonalPin,
   onAddFamilyMember,
@@ -587,13 +600,92 @@ export function SettingsModal({
           )}
         </div>
 
-        {(isDev || canDevSwitch) && (
-          <div className="mt-5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-200">
-              DEV Controls (Jaimason)
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Unlimited drops, delete any drop, 1-click Vault, and PIN-free member switching are active.
+        {excludedDrops.length > 0 && onRestoreExcludedDrop && (
+          <div className="mt-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
+                <Ban className="h-3.5 w-3.5" />
+                Removed from Your Queue ({excludedDrops.length})
+              </h3>
+              {onClearExcludedDrops && (
+                <button
+                  type="button"
+                  onClick={onClearExcludedDrops}
+                  className="text-xs font-semibold text-[var(--accent-text)] hover:underline"
+                >
+                  Restore All
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Skipped in your personal Tune In &amp; Drive Loop rotation only.
+            </p>
+            <div className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto">
+              {excludedDrops.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {d.title}
+                    </p>
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">{d.artist}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRestoreExcludedDrop(d.id)}
+                    className="hw-btn shrink-0 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-text)]"
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(showDevControls || isDev || canDevSwitch) && (
+          <div
+            className={`mt-5 rounded-2xl border p-4 transition-colors ${
+              devModeEnabled
+                ? 'border-amber-500/40 bg-amber-500/10'
+                : 'border-[var(--border-subtle)] bg-[var(--surface-inset)]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3
+                className={`font-mono text-xs font-semibold uppercase tracking-wider ${
+                  devModeEnabled ? 'text-amber-200' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                DEV Controls (Jaimason)
+              </h3>
+              {onToggleDevMode && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={devModeEnabled}
+                  onClick={onToggleDevMode}
+                  className={`hw-btn inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-bold transition-colors ${
+                    devModeEnabled
+                      ? 'border-amber-400/50 bg-amber-400/20 text-amber-100'
+                      : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      devModeEnabled ? 'bg-amber-300' : 'bg-[var(--text-muted)] opacity-50'
+                    }`}
+                  />
+                  <span>{devModeEnabled ? 'DEV ON' : 'DEV OFF'}</span>
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {devModeEnabled
+                ? 'Unlimited drops, delete any drop, 1-click Vault, and PIN-free member switching are active.'
+                : 'DEV mode is off — viewing the normal family experience (3 drops/day, standard Vault votes, own-drop delete only).'}
             </p>
             {devSyncError && (
               <p className="mt-2 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[11px] break-all text-amber-200">

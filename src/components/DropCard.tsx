@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
+import { Ban,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -50,6 +50,8 @@ interface DropCardProps {
   isHeard: boolean;
   onPlayDrop: (drop: RadioDrop) => void;
   isDev?: boolean;
+  isExcludedFromQueue?: boolean;
+  onToggleExcludeFromQueue?: (dropId: string) => void;
   onOpenExternalSong: () => void;
   onVoteVault: (
     drop: RadioDrop
@@ -93,6 +95,8 @@ export function DropCard({
   isHeard,
   onPlayDrop,
   isDev = false,
+  isExcludedFromQueue = false,
+  onToggleExcludeFromQueue,
   onOpenExternalSong,
   onVoteVault,
   onDeleteDrop,
@@ -588,6 +592,26 @@ export function DropCard({
                     <Download className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                   )}
                   <span>Save Audio</span>
+                </button>
+              )}
+              {onToggleExcludeFromQueue && (
+                <button
+                  type="button"
+                  aria-pressed={isExcludedFromQueue}
+                  onClick={() => onToggleExcludeFromQueue(drop.id)}
+                  title={
+                    isExcludedFromQueue
+                      ? 'Restore this song to your personal Tune In & Drive Loop queue'
+                      : 'Remove this song from your personal Tune In & Drive Loop queue'
+                  }
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    isExcludedFromQueue
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]'
+                  }`}
+                >
+                  <Ban className="h-3.5 w-3.5 shrink-0" />
+                  <span>{isExcludedFromQueue ? 'In Queue: Off' : 'Skip in Queue'}</span>
                 </button>
               )}
             </div>

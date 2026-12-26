@@ -1,4 +1,4 @@
-import { ExternalLink, Pause, Play, Repeat, SkipForward, Square } from 'lucide-react';
+import { Ban, ExternalLink, Pause, Play, Repeat, SkipForward, Square } from 'lucide-react';
 import { getMemberById } from '../data/roster';
 import type {
   FamilyMember,
@@ -35,6 +35,8 @@ interface HeroPlayerCardProps {
   onNextTrack: () => void;
   onStop: () => void;
   onPlayDrop: (drop: RadioDrop) => void;
+  isActiveDropExcluded?: boolean;
+  onToggleExcludeDrop?: (dropId: string) => void;
   onOpenExternalSong: () => void;
   onYouTubeTimeUpdate?: (elapsedSec: number, durationSec: number) => void;
   onYouTubeStateChange?: (playing: boolean) => void;
@@ -100,6 +102,8 @@ export function HeroPlayerCard({
   onNextTrack,
   onStop,
   onPlayDrop,
+  isActiveDropExcluded = false,
+  onToggleExcludeDrop,
   onOpenExternalSong,
   onYouTubeTimeUpdate,
   onYouTubeStateChange,
@@ -380,6 +384,24 @@ export function HeroPlayerCard({
               <span className="truncate">{heroExternalLabel}</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             </a>
+          )}
+
+          {activeDrop && onToggleExcludeDrop && (
+            <button
+              type="button"
+              onClick={() => onToggleExcludeDrop(activeDrop.id)}
+              title={
+                isActiveDropExcluded
+                  ? 'Put this song back into your personal radio queue'
+                  : 'Remove this song from your personal radio queue and skip it'
+              }
+              className="hw-btn flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
+            >
+              <Ban className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isActiveDropExcluded ? 'Restore to My Queue' : 'Remove from My Queue'}
+              </span>
+            </button>
           )}
         </div>
       </div>

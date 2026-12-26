@@ -49,6 +49,7 @@ export interface FamilyMember {
   notifyMode?: NotifyMode;
   personalPin?: string | null;
   heardDropIds?: string[];
+  excludedDropIds?: string[];
   isHost?: boolean;
 }
 

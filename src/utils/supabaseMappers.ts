@@ -20,6 +20,7 @@ export interface DbMemberRow {
   notify_mode?: string | null;
   personal_pin?: string | null;
   heard_drop_ids?: string[] | null;
+  excluded_drop_ids?: string[] | null;
 }
 
 export interface DbStationSettingsRow {
@@ -113,6 +114,7 @@ export function mapDbMemberToFamilyMember(row: DbMemberRow): FamilyMember {
     heardDropIds: Array.isArray(row.heard_drop_ids)
       ? row.heard_drop_ids.filter((id): id is string => typeof id === 'string')
       : [],
+    excludedDropIds: Array.isArray(row.excluded_drop_ids) ? row.excluded_drop_ids.filter((id): id is string => typeof id === 'string') : undefined,
     isHost,
   };
 }
