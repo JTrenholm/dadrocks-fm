@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, Disc3, ExternalLink, Lock, Mic, Pause, Play } from 'lucide-react';
 import { getMemberById } from '../data/roster';
 import type { FamilyMember, MusicAppOption, RadioDrop } from '../types/radio';
-import { buildUniversalSongLink } from '../utils/links';
+import { buildUniversalSongLink, getExternalSongLabel } from '../utils/links';
 import { formatRelativeTime } from '../utils/queue';
 
 interface CompactDropRowProps {
@@ -33,6 +33,7 @@ export function CompactDropRow({
   const [coverFailed, setCoverFailed] = useState(false);
   const dj = getMemberById(members, drop.djMemberId);
   const universalSongUrl = buildUniversalSongLink(drop, musicApp.id);
+  const externalSongLabel = getExternalSongLabel(drop, musicApp.shortName);
   const isPickedForMe = drop.taggedMemberIds.includes(currentMemberId);
 
   return (
@@ -137,16 +138,19 @@ export function CompactDropRow({
           )}
         </button>
 
-        <a
-          href={universalSongUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={onOpenExternalSong}
-          aria-label={`Open ${drop.title} in ${musicApp.shortName}`}
-          className="hw-btn hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)] sm:flex"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+        {(!drop.isOriginal || Boolean(drop.sourceUrl)) && (
+          <a
+            href={universalSongUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onOpenExternalSong}
+            aria-label={`${externalSongLabel}: ${drop.title}`}
+            title={externalSongLabel}
+            className="hw-btn hidden h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)] sm:flex"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        )}
 
         <button
           type="button"

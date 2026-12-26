@@ -103,6 +103,7 @@ interface DropTrackModalProps {
   promptIndex: number;
   dropsUsedToday: number;
   dailyDropLimit: number;
+  isDev?: boolean;
   nextDropResetLabel: string | null;
   initialSharedUrl?: string | null;
   onConsumeSharedUrl?: () => void;
@@ -123,6 +124,7 @@ export function DropTrackModal({
   promptIndex,
   dropsUsedToday,
   dailyDropLimit,
+  isDev = false,
   nextDropResetLabel,
   initialSharedUrl = null,
   onConsumeSharedUrl,
@@ -189,7 +191,7 @@ export function DropTrackModal({
   const isUrlInput = /^https?:\/\//i.test(trimmedSearch);
   const pastedLinkFallback = parsePastedMusicLink(trimmedSearch);
   const dropsRemaining = Math.max(0, dailyDropLimit - dropsUsedToday);
-  const atDailyLimit = dropsRemaining <= 0;
+  const atDailyLimit = !isDev && dropsRemaining <= 0;
 
   const stopStreamAndTimers = () => {
     if (countdownTimerRef.current !== null) {
@@ -862,7 +864,7 @@ export function DropTrackModal({
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                {dropsRemaining}/{dailyDropLimit} drops left today
+                {isDev ? 'DEV · Unlimited drops' : dropsRemaining + '/' + dailyDropLimit + ' drops left today'}
               </span>
             </div>
           </div>

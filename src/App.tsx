@@ -240,6 +240,48 @@ export default function App() {
     loadCachedStationRequest()
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [devSyncError, setDevSyncError] = useState<string | null>(null);
+  const [hiddenDjIds, setHiddenDjIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('dadrocks_hidden_djs_v1');
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const hiddenDjIdsRef = useRef<string[]>(hiddenDjIds);
+  hiddenDjIdsRef.current = hiddenDjIds;
+
+  const isDev = useMemo(() => {
+    if (!memberId) return false;
+    const matched = getMemberById(members, memberId);
+    return (
+      memberId.toLowerCase() === 'jaimason' ||
+      (matched?.name ?? '').trim().toLowerCase() === 'jaimason'
+    );
+  }, [memberId, members]);
+
+  const toggleHiddenDj = useCallback((djId: string) => {
+    setHiddenDjIds((prev) => {
+      const next = prev.includes(djId) ? prev.filter((id) => id !== djId) : [...prev, djId];
+      try {
+        window.localStorage.setItem('dadrocks_hidden_djs_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const clearHiddenDjs = useCallback(() => {
+    setHiddenDjIds([]);
+    try {
+      window.localStorage.removeItem('dadrocks_hidden_djs_v1');
+    } catch {
+      // Ignore
+    }
+  }, []);
   const [deckSfxEnabled, setDeckSfxEnabled] = useState<boolean>(() => loadDeckSfxEnabled());
 
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
@@ -299,7 +341,10 @@ export default function App() {
     );
     void updateMemberPreferences(supabaseClient, memberId, {
       heard_drop_ids: merged,
-    }).catch(() => {});
+    }).catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : JSON.stringify(err);
+      setDevSyncError(`heard_drop_ids backfill failed: ${msg}`);
+    });
   }, [supabaseClient, memberId, members, heardByMember]);
 
   const currentHeardSet = useMemo(() => {
@@ -409,8 +454,23 @@ export default function App() {
         fetchStationRequest(client).catch(() => null),
         fetchMembersForPin(client).catch(() => null),
       ]);
-      if (liveMembers && liveMembers.length > 0 && liveMembers.length !== membersRef.current.length) {
-        setMembers(liveMembers);
+      if (liveMembers && liveMembers.length > 0) {
+        const myId = memberIdRef.current;
+        const myLocalHeard = myId ? Array.from(currentHeardSetRef.current) : [];
+        const mergedLiveMembers = liveMembers.map((m) =>
+          m.id === myId && myLocalHeard.length > 0
+            ? { ...m, heardDropIds: mergeHeardDropIds(m.heardDropIds, myLocalHeard) }
+            : m
+        );
+        const prevSig = JSON.stringify(
+          membersRef.current.map((m) => [m.id, m.heardDropIds ?? [], m.personalPin ?? ''])
+        );
+        const nextSig = JSON.stringify(
+          mergedLiveMembers.map((m) => [m.id, m.heardDropIds ?? [], m.personalPin ?? ''])
+        );
+        if (prevSig !== nextSig) {
+          setMembers(mergedLiveMembers);
+        }
       }
       const nextFp = computeStationFingerprint(liveDrops, liveRequest);
       if (nextFp === stationFingerprintRef.current) return;
@@ -661,7 +721,10 @@ export default function App() {
       if (supabaseClient) {
         void updateMemberPreferences(supabaseClient, memberId, {
           heard_drop_ids: updatedHeardList,
-        }).catch(() => {});
+        }).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : JSON.stringify(err);
+          setDevSyncError(`heard_drop_ids save failed: ${msg}`);
+        });
       }
     },
     [memberId, supabaseClient]
@@ -821,7 +884,8 @@ export default function App() {
     }
 
     playTunerSweep();
-    const orderedQueue = buildTagWeightedQueue(drops, memberId, currentHeardSet);
+    const eligibleDrops = hiddenDjIdsRef.current.length === 0 ? drops : drops.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId));
+    const orderedQueue = buildTagWeightedQueue(eligibleDrops, memberId, currentHeardSet);
     if (orderedQueue.length === 0) return;
 
     if (audio && !audio.src) {
@@ -849,7 +913,7 @@ export default function App() {
       }
 
       const orderedRest = buildTagWeightedQueue(
-        drops.filter((d) => d.id !== drop.id),
+        drops.filter((d) => d.id !== drop.id && !hiddenDjIdsRef.current.includes(d.djMemberId)),
         memberId,
         currentHeardSet
       );
@@ -1002,7 +1066,7 @@ export default function App() {
 
     if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
       const fresh = buildTagWeightedQueue(
-        dropsRef.current,
+        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId)),
         memberIdRef.current,
         currentHeardSetRef.current
       );
@@ -1340,7 +1404,7 @@ export default function App() {
     if (!supabaseClient) {
       throw new Error('Station connection is not ready.');
     }
-    if (dropsUsedToday >= DAILY_DROP_LIMIT) {
+    if (!isDev && dropsUsedToday >= DAILY_DROP_LIMIT) {
       throw new Error(
         `Daily limit reached (${DAILY_DROP_LIMIT} drops per 24h). Delete a recent drop to swap one out.`
       );
@@ -1371,7 +1435,7 @@ export default function App() {
       supabaseClient,
       drop,
       memberId,
-      majorityThreshold,
+      isDev ? 1 : majorityThreshold,
       currentVaultedCount
     );
     setDrops((prev) => prev.map((d) => (d.id === res.drop.id ? res.drop : d)));
@@ -1383,7 +1447,7 @@ export default function App() {
   };
 
   const handleDeleteDrop = async (drop: RadioDrop) => {
-    if (!supabaseClient || drop.djMemberId !== memberId) return;
+    if (!supabaseClient || (!isDev && drop.djMemberId !== memberId)) return;
     await deleteDropInSupabase(supabaseClient, drop);
     setDrops((prev) => prev.filter((d) => d.id !== drop.id));
     if (activeDrop?.id === drop.id) stopPlayback();
@@ -1618,12 +1682,16 @@ export default function App() {
 
   // Gate 3: Main Stereo Radio Screen
   const currentNotifyMode: NotifyMode = currentMember.notifyMode ?? 'all';
+  const djFilteredDrops =
+    hiddenDjIds.length === 0
+      ? drops
+      : drops.filter((d) => !hiddenDjIds.includes(d.djMemberId));
   const { unheardTotal, unheardPickedForYou } = getUnheardStats(
-    drops,
+    djFilteredDrops,
     currentMember.id,
     currentHeardSet
   );
-  const visibleDrops = filterDropsByTab(drops, activeTab, currentMember.id);
+  const visibleDrops = filterDropsByTab(djFilteredDrops, activeTab, currentMember.id);
   const vaultedCount = drops.filter((d) => d.inVault).length;
   const showEnableAlertsBanner =
     !dismissedAlertBanner &&
@@ -1634,9 +1702,9 @@ export default function App() {
     pushPermission !== 'denied';
 
   const tabCounts: Record<FeedTab, number> = {
-    on_air: filterDropsByTab(drops, 'on_air', currentMember.id).length,
-    picked_for_me: filterDropsByTab(drops, 'picked_for_me', currentMember.id).length,
-    vault: vaultedCount,
+    on_air: filterDropsByTab(djFilteredDrops, 'on_air', currentMember.id).length,
+    picked_for_me: filterDropsByTab(djFilteredDrops, 'picked_for_me', currentMember.id).length,
+    vault: filterDropsByTab(djFilteredDrops, 'vault', currentMember.id).length,
   };
 
   const featuredDrops = visibleDrops.slice(0, FEATURED_CARD_COUNT);
@@ -1828,6 +1896,57 @@ export default function App() {
         />
 
         <section aria-label="Radio drop feed" className="pt-1">
+          {isDev && devSyncError && (
+            <div
+              role="alert"
+              className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+            >
+              <span className="font-mono break-all">DEV SYNC: {devSyncError}</span>
+              <button
+                type="button"
+                onClick={() => setDevSyncError(null)}
+                className="shrink-0 rounded-md border border-amber-400/30 px-2 py-0.5 text-[11px] font-semibold hover:bg-amber-400/20"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Filter Out Specific DJs (Applies to Feed + Tune In / Drive Loop) */}
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              Filter DJs:
+            </span>
+            {members.map((m) => {
+              const isHidden = hiddenDjIds.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={!isHidden}
+                  onClick={() => toggleHiddenDj(m.id)}
+                  title={isHidden ? `Show ${m.name}'s drops` : `Hide ${m.name}'s drops`}
+                  className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                    isHidden
+                      ? 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-muted)] line-through opacity-55 hover:opacity-85'
+                      : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {m.name}
+                </button>
+              );
+            })}
+            {hiddenDjIds.length > 0 && (
+              <button
+                type="button"
+                onClick={clearHiddenDjs}
+                className="min-h-[30px] rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]"
+              >
+                Show All
+              </button>
+            )}
+          </div>
+
           {/* Feed Tabs + Playlist Export Control */}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div
@@ -1950,7 +2069,8 @@ export default function App() {
                     currentMember={currentMember}
                     musicApp={currentMusicApp}
                     vaultedCount={vaultedCount}
-                    majorityThreshold={majorityThreshold}
+                    majorityThreshold={isDev ? 1 : majorityThreshold}
+                    isDev={isDev}
                     isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
                     activeReplyId={activeReplyId}
                     isHeard={currentHeardSet.has(drop.id)}
@@ -2021,7 +2141,8 @@ export default function App() {
                               currentMember={currentMember}
                               musicApp={currentMusicApp}
                               vaultedCount={vaultedCount}
-                              majorityThreshold={majorityThreshold}
+                              majorityThreshold={isDev ? 1 : majorityThreshold}
+                    isDev={isDev}
                               isPlayingThisDrop={isPlaying && activeDrop?.id === drop.id}
                               activeReplyId={activeReplyId}
                               isHeard={currentHeardSet.has(drop.id)}
@@ -2150,6 +2271,7 @@ export default function App() {
         promptIndex={composerPromptIndex}
         dropsUsedToday={dropsUsedToday}
         dailyDropLimit={DAILY_DROP_LIMIT}
+        isDev={isDev}
         nextDropResetLabel={nextDropResetLabel}
         initialSharedUrl={incomingSharedUrl}
         onConsumeSharedUrl={() => setIncomingSharedUrl(null)}

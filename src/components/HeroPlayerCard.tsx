@@ -8,7 +8,7 @@ import type {
   PlaybackPhase,
   RadioDrop,
 } from '../types/radio';
-import { buildUniversalSongLink } from '../utils/links';
+import { buildUniversalSongLink, getExternalSongLabel } from '../utils/links';
 
 interface HeroPlayerCardProps {
   members: readonly FamilyMember[];
@@ -100,6 +100,15 @@ export function HeroPlayerCard({
   const activeDj = activeDrop ? getMemberById(members, activeDrop.djMemberId) : undefined;
   const activeDjName = activeDj?.name ?? 'Family';
   const universalSongUrl = activeDrop ? buildUniversalSongLink(activeDrop, musicApp.id) : null;
+  const showExternalSongLink = Boolean(
+    activeDrop && universalSongUrl && (!activeDrop.isOriginal || Boolean(activeDrop.sourceUrl))
+  );
+  const rawHeroExternalLabel = activeDrop
+    ? getExternalSongLabel(activeDrop, musicApp.shortName)
+    : '';
+  const heroExternalLabel = rawHeroExternalLabel.startsWith('Open in ')
+    ? `Open Full Song in ${musicApp.shortName}`
+    : rawHeroExternalLabel;
   const progressPct =
     totalDurationSec > 0 ? Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100)) : 0;
 
@@ -342,7 +351,7 @@ export function HeroPlayerCard({
             </button>
           </div>
 
-          {universalSongUrl && (
+          {showExternalSongLink && universalSongUrl && (
             <a
               href={universalSongUrl}
               target="_blank"
@@ -350,7 +359,7 @@ export function HeroPlayerCard({
               onClick={onOpenExternalSong}
               className="hw-btn flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs font-semibold text-[var(--accent-text)] hover:brightness-110"
             >
-              <span className="truncate">Open Full Song in {musicApp.shortName}</span>
+              <span className="truncate">{heroExternalLabel}</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             </a>
           )}

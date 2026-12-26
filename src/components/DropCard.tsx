@@ -49,6 +49,7 @@ interface DropCardProps {
   activeReplyId: string | null;
   isHeard: boolean;
   onPlayDrop: (drop: RadioDrop) => void;
+  isDev?: boolean;
   onOpenExternalSong: () => void;
   onVoteVault: (
     drop: RadioDrop
@@ -91,6 +92,7 @@ export function DropCard({
   activeReplyId,
   isHeard,
   onPlayDrop,
+  isDev = false,
   onOpenExternalSong,
   onVoteVault,
   onDeleteDrop,
@@ -590,7 +592,7 @@ export function DropCard({
               )}
             </div>
 
-            {isOwnDrop && (
+            {(isOwnDrop || isDev) && (
               confirmDelete ? (
                 <div className="flex items-center gap-1.5">
                   <button
