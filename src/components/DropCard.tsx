@@ -6,7 +6,9 @@ import {
   ChevronUp,
   Clock,
   Disc3,
+  Download,
   ExternalLink,
+  Headphones,
   Loader2,
   Lock,
   Mic,
@@ -31,7 +33,8 @@ import {
   type RadioDrop,
   type ReactionLabel,
 } from '../types/radio';
-import { buildUniversalSongLink, getInlineEmbed } from '../utils/links';
+import { downloadAudioFile } from '../utils/downloadAudio';
+import { buildUniversalSongLink, getDirectAudioSource, getInlineEmbed } from '../utils/links';
 import { formatRelativeTime } from '../utils/queue';
 import { detectSupportedRecorderMimeType, formatCountdown } from '../utils/recorder';
 
@@ -112,6 +115,9 @@ export function DropCard({
   const [replyRemainingSec, setReplyRemainingSec] = useState(VOICE_REPLY_MAX_SECONDS);
   const [replyUploading, setReplyUploading] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [savingIntroAudio, setSavingIntroAudio] = useState(false);
+  const [savingReplyId, setSavingReplyId] = useState<string | null>(null);
+  const [showHeardBy, setShowHeardBy] = useState(false);
 
   const replyRecorderRef = useRef<MediaRecorder | null>(null);
   const replyStreamRef = useRef<MediaStream | null>(null);
@@ -135,12 +141,19 @@ export function DropCard({
   }, []);
 
   const dj = getMemberById(members, drop.djMemberId);
+  const directAudioSource = getDirectAudioSource(drop.sourceUrl);
+  const externalSongLabel = directAudioSource
+    ? directAudioSource.openLabel
+    : `Open in ${musicApp.shortName}`;
   const universalSongUrl = buildUniversalSongLink(drop, musicApp.id);
   const inlineEmbed = getInlineEmbed(drop, musicApp.id);
   const pickedForNames = formatPickedForNames(members, drop.taggedMemberIds);
   const isLastCall = !drop.inVault && typeof drop.daysLeft === 'number' && drop.daysLeft <= 3;
   const isOwnDrop = drop.djMemberId === currentMember.id;
   const voiceReplies = drop.replies.filter((reply) => Boolean(reply.audioUrl));
+  const heardByMembers = members.filter(
+    (m) => m.id !== drop.djMemberId && (m.heardDropIds ?? []).includes(drop.id)
+  );
 
   const targetVoteType: 'vault' | 'unvault' = drop.inVault ? 'unvault' : 'vault';
   const relevantVotes = (drop.vaultVotes ?? []).filter((v) => v.voteType === targetVoteType);
@@ -201,6 +214,42 @@ export function DropCard({
     } else if (method === 'native') {
       setShareFeedback('Shared!');
       window.setTimeout(() => setShareFeedback(null), 2200);
+    }
+  };
+
+  const handleDownloadIntroAudio = async () => {
+    if (!drop.voiceIntroUrl || savingIntroAudio) return;
+    setVaultNotice(null);
+    setSavingIntroAudio(true);
+    try {
+      await downloadAudioFile({
+        url: drop.voiceIntroUrl,
+        djName: dj?.name ?? 'Family',
+        title: drop.title,
+        mimeType: drop.voiceIntroMimeType,
+      });
+    } catch {
+      setVaultNotice('Could not download audio right now.');
+    } finally {
+      setSavingIntroAudio(false);
+    }
+  };
+
+  const handleDownloadReplyAudio = async (reply: DropReply, replyAuthor: string) => {
+    if (!reply.audioUrl || savingReplyId) return;
+    setReplyError(null);
+    setSavingReplyId(reply.id);
+    try {
+      await downloadAudioFile({
+        url: reply.audioUrl,
+        djName: replyAuthor,
+        title: drop.title,
+        suffix: 'reply',
+      });
+    } catch {
+      setReplyError('Could not download voice reply right now.');
+    } finally {
+      setSavingReplyId(null);
     }
   };
 
@@ -358,15 +407,33 @@ export function DropCard({
       <div className="p-4 sm:p-5">
         <div className="flex items-start gap-4">
           {drop.isOriginal ? (
-            <div
-              aria-label={`Original take: ${drop.originalTag ?? 'Porch Take'}`}
-              className="analog-groove-surface flex h-22 w-22 shrink-0 flex-col items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--surface-inset)] p-2 text-center"
-            >
-              <Mic className="h-6 w-6 text-[var(--accent-text)]" />
-              <span className="mt-1.5 font-mono text-[9.5px] font-semibold text-[var(--accent-text)]">
-                {drop.originalTag ?? 'Live Take'}
-              </span>
-            </div>
+            drop.coverArtUrl && !coverFailed ? (
+              <div
+                aria-label={`Original take: ${drop.originalTag ?? 'Porch Take'}`}
+                className="relative h-22 w-22 shrink-0 overflow-hidden rounded-xl border border-[var(--accent-border)] bg-[var(--surface-inset)]"
+              >
+                <img
+                  src={drop.coverArtUrl}
+                  alt={`${drop.title} by ${drop.artist}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setCoverFailed(true)}
+                  className="h-full w-full object-cover"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 px-1 py-0.5 text-center font-mono text-[9px] font-semibold text-white">
+                  {drop.originalTag ?? 'Live Take'}
+                </span>
+              </div>
+            ) : (
+              <div
+                aria-label={`Original take: ${drop.originalTag ?? 'Porch Take'}`}
+                className="analog-groove-surface flex h-22 w-22 shrink-0 flex-col items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--surface-inset)] p-2 text-center"
+              >
+                <Mic className="h-6 w-6 text-[var(--accent-text)]" />
+                <span className="mt-1.5 font-mono text-[9.5px] font-semibold text-[var(--accent-text)]">
+                  {drop.originalTag ?? 'Live Take'}
+                </span>
+              </div>
+            )
           ) : drop.coverArtUrl && !coverFailed ? (
             <div className="h-22 w-22 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
               <img
@@ -433,7 +500,7 @@ export function DropCard({
               onClick={onOpenExternalSong}
               className="hw-btn flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
             >
-              <span className="truncate">Open in {musicApp.shortName}</span>
+              <span className="truncate">{externalSongLabel}</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
             </a>
           </div>
@@ -491,6 +558,23 @@ export function DropCard({
                   </>
                 )}
               </button>
+
+              {drop.voiceIntroUrl && (
+                <button
+                  type="button"
+                  disabled={savingIntroAudio}
+                  onClick={() => void handleDownloadIntroAudio()}
+                  aria-label={`Save audio for ${drop.title}`}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  {savingIntroAudio ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-text)]" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  )}
+                  <span>Save Audio</span>
+                </button>
+              )}
             </div>
 
             {isOwnDrop && (
@@ -647,27 +731,50 @@ export function DropCard({
                 {voiceReplies.map((reply) => {
                   const replyAuthor = getMemberById(members, reply.memberId)?.name ?? 'Family';
                   const isPlayingReply = activeReplyId === reply.id;
+                  const isSavingThisReply = savingReplyId === reply.id;
                   return (
-                    <button
+                    <div
                       key={reply.id}
-                      type="button"
-                      onClick={() => onPlayVoiceReply(reply)}
-                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                      className={`inline-flex min-h-[34px] items-stretch overflow-hidden rounded-lg border ${
                         isPlayingReply
                           ? 'btn-accent border-transparent'
                           : 'border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--text-primary)] hover:border-[var(--accent-border)]'
                       }`}
                     >
-                      {isPlayingReply ? (
-                        <Pause className="h-3 w-3 fill-current" />
-                      ) : (
-                        <Play className="h-3 w-3 fill-current text-[var(--accent-text)]" />
-                      )}
-                      <span>{replyAuthor}</span>
-                      {reply.durationSec ? (
-                        <span className="font-mono text-[10px] opacity-75">{reply.durationSec}s</span>
-                      ) : null}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onPlayVoiceReply(reply)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium"
+                      >
+                        {isPlayingReply ? (
+                          <Pause className="h-3 w-3 fill-current" />
+                        ) : (
+                          <Play className="h-3 w-3 fill-current text-[var(--accent-text)]" />
+                        )}
+                        <span>{replyAuthor}</span>
+                        {reply.durationSec ? (
+                          <span className="font-mono text-[10px] opacity-75">{reply.durationSec}s</span>
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(savingReplyId)}
+                        onClick={() => void handleDownloadReplyAudio(reply, replyAuthor)}
+                        aria-label={`Save voice reply from ${replyAuthor}`}
+                        title={`Save ${replyAuthor}'s voice reply`}
+                        className={`flex items-center justify-center border-l px-2 transition-colors disabled:opacity-50 ${
+                          isPlayingReply
+                            ? 'border-black/15 hover:bg-black/10'
+                            : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--accent-text)]'
+                        }`}
+                      >
+                        {isSavingThisReply ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Download className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -697,6 +804,14 @@ export function DropCard({
                       sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"
                       className="w-full border-0 bg-transparent"
                     />
+                  ) : inlineEmbed.kind === 'smule' ? (
+                    <iframe
+                      src={inlineEmbed.src}
+                      title={inlineEmbed.title}
+                      height={inlineEmbed.height ?? 125}
+                      allow="autoplay; encrypted-media"
+                      className="w-full border-0 bg-transparent"
+                    />
                   ) : (
                     <div className="aspect-video w-full">
                       <iframe
@@ -709,6 +824,26 @@ export function DropCard({
                     </div>
                   )}
                 </div>
+              )}
+            </div>
+          )}
+
+          {heardByMembers.length > 0 && (
+            <div className="border-t border-[var(--border-subtle)] pt-2.5">
+              <button
+                type="button"
+                aria-expanded={showHeardBy}
+                onClick={() => setShowHeardBy((open) => !open)}
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
+              >
+                <Headphones className="h-3 w-3 text-[var(--accent-text)]" />
+                <span>Heard by {heardByMembers.length}</span>
+              </button>
+
+              {showHeardBy && (
+                <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                  Heard by {heardByMembers.map((m) => m.name).join(', ')}
+                </p>
               )}
             </div>
           )}

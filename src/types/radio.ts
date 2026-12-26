@@ -114,7 +114,8 @@ export interface StationRequest {
 }
 
 export interface InlineEmbed {
-  kind: 'apple' | 'youtube';
+  kind: 'apple' | 'youtube' | 'smule';
   src: string;
   title: string;
+  height?: number;
 }

@@ -223,10 +223,21 @@ export function mapDbDropToRadioDrop(row: DbDropRow, nowMs: number = Date.now())
   };
 }
 
-export function getAudioFileExtension(mimeType: string | null | undefined): 'm4a' | 'webm' {
+export function getAudioFileExtension(
+  mimeType: string | null | undefined
+): 'm4a' | 'mp3' | 'wav' | 'ogg' | 'webm' {
   const lower = (mimeType ?? '').toLowerCase();
   if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) {
     return 'm4a';
+  }
+  if (lower.includes('mpeg') || lower.includes('mp3')) {
+    return 'mp3';
+  }
+  if (lower.includes('wav') || lower.includes('wave')) {
+    return 'wav';
+  }
+  if (lower.includes('ogg') || lower.includes('oga')) {
+    return 'ogg';
   }
   return 'webm';
 }

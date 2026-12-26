@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Square,
+  Upload,
   Volume2,
   X,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import type {
   RadioDrop,
   StationRequest,
 } from '../types/radio';
+import { getDirectAudioSource, isSmuleUrl } from '../utils/links';
 import {
   detectSupportedRecorderMimeType,
   formatCountdown,
@@ -41,11 +43,56 @@ import {
   getRecordingMaxSeconds,
 } from '../utils/recorder';
 
+const MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 const OWN_TAKE_CATEGORIES: readonly Extract<OriginalTakeTag, 'Vocals' | 'Guitar' | 'Poem'>[] = [
   'Vocals',
   'Guitar',
   'Poem',
 ];
+
+function inferUploadedAudioMimeType(file: File): string {
+  if (file.type && file.type.startsWith('audio/')) {
+    return file.type;
+  }
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.mp3')) return 'audio/mpeg';
+  if (lower.endsWith('.m4a') || lower.endsWith('.mp4') || lower.endsWith('.aac')) return 'audio/mp4';
+  if (lower.endsWith('.wav')) return 'audio/wav';
+  if (lower.endsWith('.ogg') || lower.endsWith('.oga')) return 'audio/ogg';
+  if (lower.endsWith('.webm')) return 'audio/webm';
+  return 'audio/mpeg';
+}
+
+function readAudioDurationFromUrl(objectUrl: string): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof Audio === 'undefined') {
+      resolve(15);
+      return;
+    }
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    let settled = false;
+
+    const finish = (seconds: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      probe.onloadedmetadata = null;
+      probe.onerror = null;
+      probe.src = '';
+      resolve(seconds);
+    };
+
+    const timer = window.setTimeout(() => finish(15), 3500);
+    probe.onloadedmetadata = () => {
+      const dur = probe.duration;
+      finish(Number.isFinite(dur) && dur > 0 ? Math.max(1, Math.round(dur)) : 15);
+    };
+    probe.onerror = () => finish(15);
+    probe.src = objectUrl;
+  });
+}
 
 interface DropTrackModalProps {
   isOpen: boolean;
@@ -98,11 +145,21 @@ export function DropTrackModal({
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
 
+  const [ownTakeLinkInput, setOwnTakeLinkInput] = useState('');
+  const [isResolvingOwnTakeLink, setIsResolvingOwnTakeLink] = useState(false);
+  const [ownTakeLinkNotice, setOwnTakeLinkNotice] = useState<string | null>(null);
+
+  const [isFindingPreview, setIsFindingPreview] = useState(false);
+  const [previewCandidates, setPreviewCandidates] = useState<ResolvedMusicTrack[]>([]);
+  const [previewSearchNotice, setPreviewSearchNotice] = useState<string | null>(null);
+  const [previewAttachedNotice, setPreviewAttachedNotice] = useState<string | null>(null);
+
   const [isRecording, setIsRecording] = useState(false);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedBlobUrl, setRecordedBlobUrl] = useState<string | null>(null);
   const [recordedMimeType, setRecordedMimeType] = useState<string>('');
   const [recordedDurationSec, setRecordedDurationSec] = useState<number>(0);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState<number>(getRecordingMaxSeconds('share_song'));
   const [micLevel, setMicLevel] = useState<number>(0.2);
   const [micError, setMicError] = useState<string | null>(null);
@@ -121,8 +178,10 @@ export function DropTrackModal({
   const levelTimerRef = useRef<number | null>(null);
   const startedAtMsRef = useRef<number>(0);
   const lookupSeqRef = useRef<number>(0);
+  const ownTakeLookupSeqRef = useRef<number>(0);
   const suppressNextLookupRef = useRef<boolean>(false);
   const ytPromiseRef = useRef<Promise<string | null> | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const maxSeconds = getRecordingMaxSeconds(mode);
   const activePrompt = getActiveComposerPrompt(stationRequest, promptIndex);
@@ -204,14 +263,50 @@ export function DropTrackModal({
     const seq = ++lookupSeqRef.current;
 
     if (/^https?:\/\//i.test(input)) {
+      const pastedIsSmule = isSmuleUrl(input);
       setIsLookingUp(true);
       setLookupNotice(null);
       setSearchResults([]);
+      setPreviewCandidates([]);
+      setPreviewSearchNotice(null);
+      setPreviewAttachedNotice(null);
       void resolveMusicUrlViaEdge(supabaseClient, input).then((resolved) => {
         if (lookupSeqRef.current !== seq) return;
         setIsLookingUp(false);
+        if (pastedIsSmule) {
+          const smuleTitle =
+            resolved && resolved.trackTitle && resolved.trackTitle !== 'Shared Track'
+              ? resolved.trackTitle
+              : '';
+          const smuleArtist =
+            resolved && resolved.artistName && resolved.artistName !== 'Shared Link'
+              ? resolved.artistName
+              : '';
+          setSelectedTrack({
+            trackTitle: smuleTitle,
+            artistName: smuleArtist,
+            artworkUrl: resolved?.artworkUrl ?? null,
+            previewUrl: null,
+            sourceUrl: input,
+            appleUrl: null,
+            spotifyUrl: null,
+            amazonUrl: null,
+            youtubeVideoId: null,
+          });
+          setTitle(smuleTitle);
+          setArtist(smuleArtist);
+          setLookupNotice(
+            smuleTitle
+              ? 'Smule recording linked! Full song will open & embed directly from Smule.'
+              : 'Smule link saved — type the Song Title and Singer below.'
+          );
+          return;
+        }
         if (resolved) {
-          setSelectedTrack(resolved);
+          setSelectedTrack({
+            ...resolved,
+            sourceUrl: resolved.sourceUrl || input,
+          });
           setTitle(resolved.trackTitle === 'Shared Track' ? '' : resolved.trackTitle);
           setArtist(resolved.artistName === 'Shared Link' ? '' : resolved.artistName);
           setLookupNotice(
@@ -249,19 +344,88 @@ export function DropTrackModal({
     return () => window.clearTimeout(timer);
   }, [isOpen, mode, searchInput, supabaseClient]);
 
+  useEffect(() => {
+    if (!isOpen || mode !== 'own_take') return;
+
+    const raw = ownTakeLinkInput.trim();
+    if (!raw) {
+      setIsResolvingOwnTakeLink(false);
+      setOwnTakeLinkNotice(null);
+      setSelectedTrack(null);
+      return;
+    }
+
+    if (!/^https?:\/\//i.test(raw)) {
+      setIsResolvingOwnTakeLink(false);
+      setOwnTakeLinkNotice('Paste a full https:// Smule link to attach it.');
+      return;
+    }
+
+    const seq = ++ownTakeLookupSeqRef.current;
+    if (!supabaseClient) {
+      setSelectedTrack({
+        trackTitle: title.trim(),
+        artistName: currentMember.name,
+        sourceUrl: raw,
+      });
+      setArtist((prev) => (prev.trim() ? prev : currentMember.name));
+      setOwnTakeLinkNotice('Smule link saved — enter your take title below.');
+      return;
+    }
+
+    setIsResolvingOwnTakeLink(true);
+    setOwnTakeLinkNotice(null);
+
+    void resolveMusicUrlViaEdge(supabaseClient, raw).then((resolved) => {
+      if (ownTakeLookupSeqRef.current !== seq) return;
+      setIsResolvingOwnTakeLink(false);
+      const resolvedTitle =
+        resolved && resolved.trackTitle && resolved.trackTitle !== 'Shared Track'
+          ? resolved.trackTitle
+          : '';
+      setSelectedTrack({
+        trackTitle: resolvedTitle || title.trim(),
+        artistName: currentMember.name,
+        artworkUrl: resolved?.artworkUrl ?? null,
+        previewUrl: null,
+        sourceUrl: raw,
+        appleUrl: null,
+        spotifyUrl: null,
+        amazonUrl: null,
+        youtubeVideoId: null,
+      });
+      if (resolvedTitle) {
+        setTitle(resolvedTitle);
+      }
+      setArtist((prev) => (prev.trim() ? prev : currentMember.name));
+      setOwnTakeLinkNotice(
+        resolvedTitle
+          ? 'Smule recording matched! Title & artwork pulled in.'
+          : 'Smule link attached — give your take a title below.'
+      );
+    });
+  }, [isOpen, mode, ownTakeLinkInput, supabaseClient, currentMember.name]);
+
   if (!isOpen) return null;
 
   const handleModeSwitch = (nextMode: DropComposeMode) => {
     if (isRecording || isSubmitting) return;
     setMode(nextMode);
     setFormError(null);
+    setPreviewCandidates([]);
+    setPreviewSearchNotice(null);
+    setPreviewAttachedNotice(null);
     setRemainingSec(getRecordingMaxSeconds(nextMode));
     if (nextMode === 'own_take') {
       setArtist(currentMember.name);
       setSelectedTrack(null);
       setSearchResults([]);
-    } else if (artist === currentMember.name && !selectedTrack) {
-      setArtist('');
+    } else {
+      setOwnTakeLinkInput('');
+      setOwnTakeLinkNotice(null);
+      if (artist === currentMember.name && !selectedTrack) {
+        setArtist('');
+      }
     }
   };
 
@@ -274,6 +438,9 @@ export function DropTrackModal({
     suppressNextLookupRef.current = true;
     setSearchInput(`${track.trackTitle} — ${track.artistName}`);
     setSearchResults([]);
+    setPreviewCandidates([]);
+    setPreviewSearchNotice(null);
+    setPreviewAttachedNotice(null);
     setLookupNotice('Song locked in! Record your DJ intro below.');
     setFormError(null);
 
@@ -309,6 +476,90 @@ export function DropTrackModal({
     }
   };
 
+  const handleFindPreview = async () => {
+    if (!supabaseClient || isFindingPreview) return;
+    const queryText = `${title.trim() || selectedTrack?.trackTitle || ''} ${artist.trim() || selectedTrack?.artistName || ''}`.trim();
+    if (!queryText) {
+      setPreviewSearchNotice('Enter a Song Title and Artist first to search for a preview.');
+      return;
+    }
+
+    setIsFindingPreview(true);
+    setPreviewSearchNotice(null);
+    setPreviewAttachedNotice(null);
+    setPreviewCandidates([]);
+    try {
+      const results = await searchMusicViaEdge(supabaseClient, queryText);
+      const withPreviews = results.filter((item) => Boolean(item.previewUrl));
+      setPreviewCandidates(withPreviews);
+      if (withPreviews.length === 0) {
+        setPreviewSearchNotice(
+          'Still no 30s preview in the catalog — no worries, your full song link still works for everyone.'
+        );
+      }
+    } finally {
+      setIsFindingPreview(false);
+    }
+  };
+
+  const handleAttachPreviewCandidate = (candidate: ResolvedMusicTrack) => {
+    if (!candidate.previewUrl) return;
+    onStopReplayRecording();
+    setPreviewingUrl(null);
+    setSelectedTrack((prev) =>
+      prev
+        ? {
+            ...prev,
+            previewUrl: candidate.previewUrl,
+            artworkUrl: prev.artworkUrl || candidate.artworkUrl || null,
+          }
+        : {
+            trackTitle: title.trim() || candidate.trackTitle,
+            artistName: artist.trim() || candidate.artistName,
+            previewUrl: candidate.previewUrl,
+            artworkUrl: candidate.artworkUrl ?? null,
+          }
+    );
+    setPreviewCandidates([]);
+    setPreviewSearchNotice(null);
+    setPreviewAttachedNotice('30s preview attached — your original song link is preserved.');
+  };
+
+  const handleAudioFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setMicError(null);
+    setFormError(null);
+    onStopReplayRecording();
+    setPreviewingUrl(null);
+
+    if (file.size > MAX_AUDIO_UPLOAD_BYTES) {
+      setMicError('Audio file is over 10 MB. Please choose a smaller audio file (max 10 MB).');
+      return;
+    }
+
+    const looksLikeAudio =
+      file.type.startsWith('audio/') ||
+      /\.(mp3|m4a|mp4|aac|wav|ogg|oga|webm|flac)$/i.test(file.name);
+    if (!looksLikeAudio) {
+      setMicError('Please choose an audio file (MP3, M4A, WAV, OGG, or WebM).');
+      return;
+    }
+
+    const mimeType = inferUploadedAudioMimeType(file);
+    const objectUrl = URL.createObjectURL(file);
+    const durationSec = await readAudioDurationFromUrl(objectUrl);
+
+    if (recordedBlobUrl) URL.revokeObjectURL(recordedBlobUrl);
+    setRecordedBlob(file);
+    setRecordedBlobUrl(objectUrl);
+    setRecordedMimeType(mimeType);
+    setRecordedDurationSec(durationSec);
+    setUploadedFileName(file.name);
+  };
+
   const handleClearRecording = () => {
     onStopReplayRecording();
     if (recordedBlobUrl) URL.revokeObjectURL(recordedBlobUrl);
@@ -316,6 +567,7 @@ export function DropTrackModal({
     setRecordedBlobUrl(null);
     setRecordedMimeType('');
     setRecordedDurationSec(0);
+    setUploadedFileName(null);
     setRemainingSec(maxSeconds);
     setMicError(null);
   };
@@ -381,6 +633,7 @@ export function DropTrackModal({
           setRecordedBlobUrl(url);
           setRecordedMimeType(finalMime);
           setRecordedDurationSec(Math.min(maxSeconds, elapsed));
+          setUploadedFileName(null);
         }
       };
 
@@ -444,8 +697,12 @@ export function DropTrackModal({
     }
 
     const cleanTitle = title.trim();
-    const cleanArtist = mode === 'own_take' ? currentMember.name : artist.trim();
+    const cleanArtist = mode === 'own_take' ? artist.trim() || currentMember.name : artist.trim();
     const cleanNote = typedNote.trim();
+    const trimmedOwnTakeLink = ownTakeLinkInput.trim();
+    const ownTakeSourceUrl = /^https?:\/\//i.test(trimmedOwnTakeLink)
+      ? trimmedOwnTakeLink
+      : undefined;
 
     if (!cleanTitle) {
       setFormError(mode === 'own_take' ? 'Give your take a title before posting.' : 'Enter or pick a song title.');
@@ -466,8 +723,15 @@ export function DropTrackModal({
     setPreviewingUrl(null);
     setIsSubmitting(true);
 
-    let matchedYtId = selectedTrack?.youtubeVideoId ?? pastedLinkFallback?.youtubeVideoId ?? undefined;
-    if (mode === 'share_song' && !matchedYtId && ytPromiseRef.current) {
+    const isDirectSource =
+      mode === 'share_song' &&
+      Boolean(getDirectAudioSource(selectedTrack?.sourceUrl ?? (isUrlInput ? trimmedSearch : undefined)));
+
+    let matchedYtId =
+      isDirectSource || mode === 'own_take'
+        ? undefined
+        : selectedTrack?.youtubeVideoId ?? pastedLinkFallback?.youtubeVideoId ?? undefined;
+    if (mode === 'share_song' && !isDirectSource && !matchedYtId && ytPromiseRef.current) {
       const bgId = await Promise.race([
         ytPromiseRef.current,
         new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1800)),
@@ -484,18 +748,29 @@ export function DropTrackModal({
       isOriginal: mode === 'own_take',
       originalTag: mode === 'own_take' ? ownTakeCategory : undefined,
       taggedMemberIds,
-      coverArtUrl: mode === 'share_song' ? selectedTrack?.artworkUrl ?? undefined : undefined,
+      coverArtUrl: selectedTrack?.artworkUrl ?? undefined,
       previewUrl: mode === 'share_song' ? selectedTrack?.previewUrl ?? undefined : undefined,
       sourceUrl:
-        selectedTrack?.sourceUrl ??
-        pastedLinkFallback?.sourceUrl ??
-        (isUrlInput ? trimmedSearch : undefined) ??
-        selectedTrack?.appleUrl ??
-        selectedTrack?.spotifyUrl ??
-        undefined,
-      appleUrl: selectedTrack?.appleUrl ?? pastedLinkFallback?.appleUrl ?? undefined,
-      spotifyUrl: selectedTrack?.spotifyUrl ?? pastedLinkFallback?.spotifyUrl ?? undefined,
-      amazonUrl: selectedTrack?.amazonUrl ?? pastedLinkFallback?.amazonUrl ?? undefined,
+        mode === 'own_take'
+          ? selectedTrack?.sourceUrl ?? ownTakeSourceUrl ?? undefined
+          : selectedTrack?.sourceUrl ??
+            pastedLinkFallback?.sourceUrl ??
+            (isUrlInput ? trimmedSearch : undefined) ??
+            selectedTrack?.appleUrl ??
+            selectedTrack?.spotifyUrl ??
+            undefined,
+      appleUrl:
+        mode === 'own_take' || isDirectSource
+          ? undefined
+          : selectedTrack?.appleUrl ?? pastedLinkFallback?.appleUrl ?? undefined,
+      spotifyUrl:
+        mode === 'own_take' || isDirectSource
+          ? undefined
+          : selectedTrack?.spotifyUrl ?? pastedLinkFallback?.spotifyUrl ?? undefined,
+      amazonUrl:
+        mode === 'own_take' || isDirectSource
+          ? undefined
+          : selectedTrack?.amazonUrl ?? pastedLinkFallback?.amazonUrl ?? undefined,
       youtubeVideoId: matchedYtId,
       introBlob: recordedBlob,
       introMimeType: recordedMimeType || recordedBlob?.type || undefined,
@@ -512,11 +787,17 @@ export function DropTrackModal({
       setSearchResults([]);
       setSelectedTrack(null);
       setLookupNotice(null);
+      setOwnTakeLinkInput('');
+      setOwnTakeLinkNotice(null);
+      setPreviewCandidates([]);
+      setPreviewSearchNotice(null);
+      setPreviewAttachedNotice(null);
       ytPromiseRef.current = null;
       setRecordedBlob(null);
       setRecordedBlobUrl(null);
       setRecordedMimeType('');
       setRecordedDurationSec(0);
+      setUploadedFileName(null);
       setTypedNote('');
       setUseTextNote(false);
       setTaggedMemberIds([]);
@@ -675,6 +956,32 @@ export function DropTrackModal({
               </div>
 
               <div>
+                <label htmlFor="own-take-smule-link" className="block text-xs font-semibold text-[var(--text-secondary)]">
+                  Or paste a Smule link (optional)
+                </label>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
+                    {isResolvingOwnTakeLink ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" />
+                    ) : (
+                      <Link2 className="h-4 w-4 text-[var(--accent-text)]" />
+                    )}
+                  </span>
+                  <input
+                    id="own-take-smule-link"
+                    type="url"
+                    value={ownTakeLinkInput}
+                    onChange={(e) => setOwnTakeLinkInput(e.target.value)}
+                    placeholder="https://www.smule.com/recording/..."
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
+                  />
+                </div>
+                {ownTakeLinkNotice && (
+                  <p className="mt-1.5 text-xs text-[var(--accent-text)]">{ownTakeLinkNotice}</p>
+                )}
+              </div>
+
+              <div>
                 <label htmlFor="own-take-title" className="block text-xs font-semibold text-[var(--text-secondary)]">
                   Take Title
                 </label>
@@ -715,6 +1022,9 @@ export function DropTrackModal({
                       onChange={(e) => {
                         setSearchInput(e.target.value);
                         setSelectedTrack(null);
+                        setPreviewCandidates([]);
+                        setPreviewSearchNotice(null);
+                        setPreviewAttachedNotice(null);
                         ytPromiseRef.current = null;
                       }}
                       placeholder="Search song or paste link..."
@@ -734,6 +1044,117 @@ export function DropTrackModal({
 
                 {lookupNotice && (
                   <p className="mt-1.5 text-xs text-[var(--accent-text)]">{lookupNotice}</p>
+                )}
+
+                {selectedTrack &&
+                  !selectedTrack.previewUrl &&
+                  !getDirectAudioSource(selectedTrack.sourceUrl ?? undefined) && (
+                    <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                          No 30s preview found — full song will still open in everyone&apos;s music app
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isFindingPreview || !supabaseClient}
+                          onClick={() => void handleFindPreview()}
+                          className="hw-btn inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-text)] hover:brightness-110 disabled:opacity-50"
+                        >
+                          {isFindingPreview ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Searching…</span>
+                            </>
+                          ) : (
+                            <>
+                              <Search className="h-3.5 w-3.5" />
+                              <span>Find Preview</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {previewSearchNotice && (
+                        <p className="mt-2 text-xs text-[var(--text-muted)]">{previewSearchNotice}</p>
+                      )}
+
+                      {previewCandidates.length > 0 && (
+                        <div className="mt-2.5 space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                          <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                            Pick a 30s preview to attach (keeps your original link):
+                          </p>
+                          {previewCandidates.slice(0, 4).map((candidate, idx) => {
+                            const isThisPlaying =
+                              Boolean(candidate.previewUrl) &&
+                              previewingUrl === candidate.previewUrl &&
+                              isReplayingPreview;
+                            return (
+                              <div
+                                key={`${candidate.trackTitle}-${candidate.artistName}-${idx}`}
+                                className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                                    {candidate.trackTitle}
+                                  </p>
+                                  <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                                    {candidate.artistName}
+                                  </p>
+                                </div>
+                                {candidate.previewUrl && (
+                                  <button
+                                    type="button"
+                                    aria-label={isThisPlaying ? 'Stop preview' : `Test preview for ${candidate.trackTitle}`}
+                                    onClick={(e) => handleToggleResultPreview(e, candidate.previewUrl!)}
+                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                                      isThisPlaying
+                                        ? 'btn-accent border-transparent'
+                                        : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--accent-text)]'
+                                    }`}
+                                  >
+                                    {isThisPlaying ? (
+                                      <Pause className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Volume2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleAttachPreviewCandidate(candidate)}
+                                  className="hw-btn min-h-[32px] shrink-0 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-text)]"
+                                >
+                                  Use Preview
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                {previewAttachedNotice && selectedTrack?.previewUrl && (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-text)]">
+                    <span>{previewAttachedNotice}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleResultPreview(e, selectedTrack.previewUrl!)}
+                      className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg border border-[var(--accent-border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-text)]"
+                    >
+                      {previewingUrl === selectedTrack.previewUrl && isReplayingPreview ? (
+                        <>
+                          <Pause className="h-3 w-3" />
+                          <span>Stop</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3 w-3" />
+                          <span>Test</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 )}
 
                 {searchResults.length > 0 && (
@@ -888,9 +1309,13 @@ export function DropTrackModal({
                 </div>
               ) : recordedBlob && recordedBlobUrl ? (
                 <div className="w-full space-y-3">
-                  <div className="flex items-center justify-between rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--accent-text)]">
-                    <span className="font-medium">Voice clip ready ({recordedDurationSec}s)</span>
-                    <span className="font-mono text-[11px] opacity-80">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--accent-text)]">
+                    <span className="truncate font-medium">
+                      {uploadedFileName
+                        ? `${uploadedFileName} (${formatCountdown(recordedDurationSec)})`
+                        : `Voice clip ready (${recordedDurationSec}s)`}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] opacity-80">
                       {recordedMimeType || 'default audio'}
                     </span>
                   </div>
@@ -915,7 +1340,7 @@ export function DropTrackModal({
                       ) : (
                         <>
                           <Play className="h-4 w-4 fill-current" />
-                          Replay Intro
+                          {mode === 'own_take' ? 'Replay Take' : 'Replay Intro'}
                         </>
                       )}
                     </button>
@@ -925,9 +1350,45 @@ export function DropTrackModal({
                       className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-red-400/50"
                     >
                       <RotateCcw className="h-4 w-4" />
-                      Re-record
+                      {uploadedFileName ? 'Replace Audio' : 'Re-record'}
                     </button>
                   </div>
+                </div>
+              ) : mode === 'own_take' ? (
+                <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => void startRecording()}
+                    className="flex min-h-[60px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-b from-red-500 to-red-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_12px_30px_-8px_rgba(239,68,68,0.55)] hover:from-red-400 hover:to-red-500"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/20">
+                      <Mic className="h-4 w-4" />
+                    </span>
+                    <span>Tap to Record My Take</span>
+                  </button>
+
+                  <input
+                    ref={audioFileInputRef}
+                    type="file"
+                    accept="audio/*"
+                    onChange={(e) => void handleAudioFileChange(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => audioFileInputRef.current?.click()}
+                    className="hw-btn flex min-h-[60px] w-full items-center justify-center gap-2.5 rounded-2xl border border-[var(--accent-border)] bg-[var(--surface-elevated)] px-4 py-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)]">
+                      <Upload className="h-4 w-4" />
+                    </span>
+                    <span className="text-left leading-tight">
+                      <span className="block">Upload Audio File</span>
+                      <span className="block font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                        Max 10 MB
+                      </span>
+                    </span>
+                  </button>
                 </div>
               ) : (
                 <button
@@ -938,9 +1399,7 @@ export function DropTrackModal({
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
                     <Mic className="h-4 w-4" />
                   </span>
-                  <span>
-                    {mode === 'own_take' ? 'Tap to Record My Take' : 'Tap to Record DJ Intro'}
-                  </span>
+                  <span>Tap to Record DJ Intro</span>
                 </button>
               )}
 

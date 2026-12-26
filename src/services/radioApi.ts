@@ -341,7 +341,7 @@ export async function createDropInSupabase(
     original_tag: payload.isOriginal ? payload.originalTag ?? null : null,
     track_title: payload.title,
     artist_name: payload.artist,
-    artwork_url: payload.isOriginal ? null : payload.coverArtUrl ?? null,
+    artwork_url: payload.coverArtUrl ?? null,
     preview_url: payload.isOriginal ? null : payload.previewUrl ?? null,
     source_url: payload.sourceUrl ?? null,
     apple_url: payload.appleUrl ?? null,
