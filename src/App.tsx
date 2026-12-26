@@ -262,6 +262,8 @@ export default function App() {
     );
   }, [memberId, members]);
 
+  const [devSessionActive, setDevSessionActive] = useState(false);
+
   const toggleHiddenDj = useCallback((djId: string) => {
     setHiddenDjIds((prev) => {
       const next = prev.includes(djId) ? prev.filter((id) => id !== djId) : [...prev, djId];
@@ -346,6 +348,13 @@ export default function App() {
       setDevSyncError(`heard_drop_ids backfill failed: ${msg}`);
     });
   }, [supabaseClient, memberId, members, heardByMember]);
+
+  useEffect(() => {
+    if (!isDev || !memberId) return;
+    const me = getMemberById(members, memberId);
+    const pinOk = !me?.personalPin || verifiedMemberPins[me.id] === me.personalPin;
+    if (pinOk) setDevSessionActive(true);
+  }, [isDev, memberId, members, verifiedMemberPins]);
 
   const currentHeardSet = useMemo(() => {
     if (!memberId) return new Set<string>();
@@ -765,7 +774,7 @@ export default function App() {
   );
 
   const playDropAtPhase = useCallback(
-    (drop: RadioDrop, phase: 'intro' | 'preview') => {
+    (drop: RadioDrop, phase: 'intro' | 'preview' | 'youtube') => {
       const audio = audioRef.current;
       if (!audio) return;
 
@@ -774,6 +783,18 @@ export default function App() {
       activeReplyIdRef.current = null;
       setIsReplayingModalClip(false);
       setActiveReplyId(null);
+
+      if (phase === 'youtube') {
+        audio.pause();
+        audio.removeAttribute('src');
+        playbackPhaseRef.current = 'youtube';
+        setPlaybackPhase('youtube');
+        setElapsedSec(0);
+        setClipDurationSec(0);
+        updateMediaSessionMetadata(drop, 'youtube');
+        setIsPlaying(Boolean(drop.youtubeVideoId));
+        return;
+      }
 
       const src = phase === 'intro' ? drop.voiceIntroUrl : drop.previewUrl;
       const fallbackDur = phase === 'intro' ? drop.introDurationSec : drop.previewDurationSec;
@@ -969,6 +990,11 @@ export default function App() {
       return;
     }
 
+    if (playbackPhaseRef.current === 'youtube' && current.youtubeVideoId) {
+      setIsPlaying(true);
+      return;
+    }
+
     if (audio && audio.src && !activeReplyIdRef.current) {
       const p = audio.play();
       setIsPlaying(true);
@@ -1028,6 +1054,15 @@ export default function App() {
       queueIndex: queueIndexRef.current,
       queueLength: queueRef.current.length,
     });
+
+    if (decision.action === 'play_youtube_after_pause') {
+      if (currentDrop.youtubeVideoId) {
+        playDropAtPhase(currentDrop, 'youtube');
+      } else {
+        setIsPlaying(false);
+      }
+      return;
+    }
 
     if (decision.action === 'play_preview_after_pause') {
       if (loopEnabledRef.current && currentDrop.previewUrl) {
@@ -1099,6 +1134,78 @@ export default function App() {
   useEffect(() => {
     return () => clearTransitionTimer();
   }, [clearTransitionTimer]);
+
+  const handleYouTubeEnded = useCallback(() => {
+    const currentDrop = queueRef.current[queueIndexRef.current];
+    if (!currentDrop) {
+      setIsPlaying(false);
+      return;
+    }
+
+    markDropHeard(currentDrop.id);
+    if (supabaseClientRef.current) {
+      void refreshStationDataSilently(supabaseClientRef.current);
+    }
+
+    const decision = resolveOnEndedTransition({
+      drop: currentDrop,
+      phase: 'youtube',
+      playbackMode: playbackModeRef.current,
+      playContext: loopEnabledRef.current ? 'queue' : playContextRef.current,
+      queueIndex: queueIndexRef.current,
+      queueLength: queueRef.current.length,
+    });
+
+    if (decision.action === 'advance_queue_after_pause') {
+      startDropAtIndex(queueRef.current, decision.nextIndex, playContextRef.current);
+      return;
+    }
+
+    if (loopEnabledRef.current && memberIdRef.current && dropsRef.current.length > 0) {
+      const fresh = buildTagWeightedQueue(
+        dropsRef.current.filter((d) => !hiddenDjIdsRef.current.includes(d.djMemberId)),
+        memberIdRef.current,
+        currentHeardSetRef.current
+      );
+      if (fresh.length > 0) {
+        if (fresh.length > 1 && fresh[0].id === currentDrop.id) {
+          const first = fresh.shift();
+          if (first) fresh.push(first);
+        }
+        startDropAtIndex(fresh, 0, 'queue');
+        return;
+      }
+    }
+
+    setIsPlaying(false);
+    setElapsedSec(0);
+  }, [markDropHeard, refreshStationDataSilently, startDropAtIndex]);
+
+  const handleYouTubeError = useCallback(() => {
+    if (loopEnabledRef.current || playContextRef.current === 'queue') {
+      clearTransitionTimer();
+      transitionTimerRef.current = window.setTimeout(() => {
+        transitionTimerRef.current = null;
+        handleYouTubeEnded();
+      }, 2500);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [clearTransitionTimer, handleYouTubeEnded]);
+
+  const handleTestHeardSync = useCallback(async (): Promise<string> => {
+    if (!supabaseClient || !memberId) return 'Not connected to Supabase.';
+    const list = Array.from(currentHeardSetRef.current);
+    try {
+      await updateMemberPreferences(supabaseClient, memberId, { heard_drop_ids: list });
+      setDevSyncError(null);
+      return `OK - saved ${list.length} heard drop IDs to Supabase for ${memberId}.`;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : JSON.stringify(err);
+      setDevSyncError(`heard_drop_ids test failed: ${msg}`);
+      return `FAILED: ${msg}`;
+    }
+  }, [memberId, supabaseClient]);
 
   const handleReplayModalRecording = useCallback(
     (audioUrl: string) => {
@@ -1602,6 +1709,7 @@ export default function App() {
 
   // Gate 2.5: If this member has a personal PIN set on another device and hasn't verified on this phone yet
   const needsPersonalPinUnlock =
+    !devSessionActive &&
     Boolean(currentMember.personalPin) &&
     verifiedMemberPins[currentMember.id] !== currentMember.personalPin;
 
@@ -1893,6 +2001,13 @@ export default function App() {
             pausePlayback();
             if (activeDrop) markDropHeard(activeDrop.id);
           }}
+          onYouTubeTimeUpdate={(cur, dur) => {
+            setElapsedSec(cur);
+            setClipDurationSec(dur);
+          }}
+          onYouTubeStateChange={(playing) => setIsPlaying(playing)}
+          onYouTubeEnded={handleYouTubeEnded}
+          onYouTubeError={handleYouTubeError}
         />
 
         <section aria-label="Radio drop feed" className="pt-1">
@@ -2298,6 +2413,10 @@ export default function App() {
         pushNotice={pushNotice}
         chromeFallbackUrl={chromeFallbackLink}
         deckSfxEnabled={deckSfxEnabled}
+        isDev={isDev}
+        canDevSwitch={devSessionActive}
+        devSyncError={devSyncError}
+        onTestHeardSync={handleTestHeardSync}
         onSelectMember={handleSelectMemberInSettings}
         onUpdatePersonalPin={handleUpdatePersonalPin}
         onAddFamilyMember={handleAddFamilyMember}

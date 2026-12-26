@@ -474,7 +474,7 @@ export function DropCard({
             <button
               type="button"
               onClick={() => {
-                if (!drop.voiceIntroUrl && !drop.previewUrl && inlineEmbed) {
+                if (!drop.voiceIntroUrl && !drop.previewUrl && !drop.youtubeVideoId && inlineEmbed) {
                   setIsEmbedOpen((open) => {
                     if (!open) onOpenExternalSong();
                     return !open;

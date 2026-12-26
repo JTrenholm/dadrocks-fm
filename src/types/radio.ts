@@ -14,7 +14,7 @@ export type FeedTab = 'on_air' | 'picked_for_me' | 'vault';
 
 export type PlaybackMode = 'full_radio' | 'intros_only';
 
-export type PlaybackPhase = 'intro' | 'transition' | 'preview';
+export type PlaybackPhase = 'intro' | 'transition' | 'preview' | 'youtube';
 
 export type PlaybackContext = 'queue' | 'single';
 

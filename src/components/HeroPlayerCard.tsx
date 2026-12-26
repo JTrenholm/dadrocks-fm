@@ -9,6 +9,7 @@ import type {
   RadioDrop,
 } from '../types/radio';
 import { buildUniversalSongLink, getExternalSongLabel } from '../utils/links';
+import { YouTubeDeckPlayer } from './YouTubeDeckPlayer';
 
 interface HeroPlayerCardProps {
   members: readonly FamilyMember[];
@@ -35,6 +36,10 @@ interface HeroPlayerCardProps {
   onStop: () => void;
   onPlayDrop: (drop: RadioDrop) => void;
   onOpenExternalSong: () => void;
+  onYouTubeTimeUpdate?: (elapsedSec: number, durationSec: number) => void;
+  onYouTubeStateChange?: (playing: boolean) => void;
+  onYouTubeEnded?: () => void;
+  onYouTubeError?: () => void;
 }
 
 function formatSeconds(sec: number): string {
@@ -96,6 +101,10 @@ export function HeroPlayerCard({
   onStop,
   onPlayDrop,
   onOpenExternalSong,
+  onYouTubeTimeUpdate,
+  onYouTubeStateChange,
+  onYouTubeEnded,
+  onYouTubeError,
 }: HeroPlayerCardProps) {
   const activeDj = activeDrop ? getMemberById(members, activeDrop.djMemberId) : undefined;
   const activeDjName = activeDj?.name ?? 'Family';
@@ -200,9 +209,7 @@ export function HeroPlayerCard({
                   {activeDrop
                     ? playbackPhase === 'intro'
                       ? `DJ ${activeDjName}`
-                      : playbackPhase === 'transition'
-                        ? 'Cueing preview…'
-                        : '30s Preview'
+                      : playbackPhase === 'transition' ? 'Cueing track...' : playbackPhase === 'youtube' ? 'YouTube Audio' : '30s Preview'
                     : currentMemberId === 'dad'
                       ? 'Made for Dad · Side A'
                       : 'Family Tape · Side A'}
@@ -228,6 +235,17 @@ export function HeroPlayerCard({
             <p className="mt-3 line-clamp-2 border-l-2 border-[var(--accent-border)] pl-3 text-xs italic leading-relaxed text-[var(--text-secondary)]">
               &ldquo;{activeDrop.djIntroNote}&rdquo;
             </p>
+          )}
+
+          {activeDrop?.youtubeVideoId && playbackPhase === 'youtube' && (
+            <YouTubeDeckPlayer
+              videoId={activeDrop.youtubeVideoId}
+              isPlaying={isPlaying}
+              onTimeUpdate={(cur, dur) => onYouTubeTimeUpdate?.(cur, dur)}
+              onStateChange={(playing) => onYouTubeStateChange?.(playing)}
+              onEnded={() => onYouTubeEnded?.()}
+              onError={() => onYouTubeError?.()}
+            />
           )}
 
           <div className="mt-4">

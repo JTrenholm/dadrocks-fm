@@ -36,6 +36,10 @@ interface SettingsModalProps {
   pushNotice: string | null;
   chromeFallbackUrl?: string | null;
   deckSfxEnabled: boolean;
+  isDev?: boolean;
+  canDevSwitch?: boolean;
+  devSyncError?: string | null;
+  onTestHeardSync?: () => Promise<string>;
   onSelectMember: (memberId: MemberId, enteredPin?: string) => void;
   onUpdatePersonalPin: (memberId: MemberId, newPin: string | null) => Promise<void>;
   onAddFamilyMember: (name: string) => Promise<FamilyMember>;
@@ -71,6 +75,10 @@ export function SettingsModal({
   pushNotice,
   chromeFallbackUrl = null,
   deckSfxEnabled,
+  isDev = false,
+  canDevSwitch = false,
+  devSyncError = null,
+  onTestHeardSync,
   onSelectMember,
   onUpdatePersonalPin,
   onAddFamilyMember,
@@ -95,16 +103,25 @@ export function SettingsModal({
   const [newMemberName, setNewMemberName] = useState('');
   const [addMemberBusy, setAddMemberBusy] = useState(false);
   const [addMemberNotice, setAddMemberNotice] = useState<string | null>(null);
+  const [syncTestBusy, setSyncTestBusy] = useState(false);
+  const [syncTestResult, setSyncTestResult] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const currentMember = members.find((m) => m.id === currentMemberId);
-  const isDad = currentMemberId === 'dad';
+  const isDad = currentMemberId === 'dad' || isDev || canDevSwitch;
 
   const handleMemberTileClick = (member: FamilyMember) => {
     if (member.id === currentMemberId) return;
     setSwitchPinError(null);
     setSwitchPinDraft('');
+
+    // DEV session bypasses all personal PIN prompts for instant testing
+    if (isDev || canDevSwitch) {
+      setPendingSwitchMember(null);
+      onSelectMember(member.id, member.personalPin ?? undefined);
+      return;
+    }
 
     // Already verified on this device? Switch right away
     if (member.personalPin && verifiedMemberPins[member.id] === member.personalPin) {
@@ -569,6 +586,47 @@ export function SettingsModal({
             </p>
           )}
         </div>
+
+        {(isDev || canDevSwitch) && (
+          <div className="mt-5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
+            <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-200">
+              DEV Controls (Jaimason)
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Unlimited drops, delete any drop, 1-click Vault, and PIN-free member switching are active.
+            </p>
+            {devSyncError && (
+              <p className="mt-2 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-[11px] break-all text-amber-200">
+                Last sync error: {devSyncError}
+              </p>
+            )}
+            {onTestHeardSync && (
+              <button
+                type="button"
+                disabled={syncTestBusy}
+                onClick={async () => {
+                  setSyncTestBusy(true);
+                  setSyncTestResult(null);
+                  try {
+                    const res = await onTestHeardSync();
+                    setSyncTestResult(res);
+                  } finally {
+                    setSyncTestBusy(false);
+                  }
+                }}
+                className="hw-btn mt-3 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/25 disabled:opacity-50"
+              >
+                {syncTestBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>Test Heard-By Supabase Sync</span>
+              </button>
+            )}
+            {syncTestResult && (
+              <p className="mt-2 font-mono text-[11px] break-all text-amber-100">
+                {syncTestResult}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Utility Controls */}
         <div className="mt-5 space-y-2.5 border-t border-[var(--border-subtle)] pt-5">
