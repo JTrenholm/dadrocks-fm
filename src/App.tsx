@@ -621,24 +621,26 @@ export default function App() {
   const markDropHeard = useCallback(
     (dropId: string) => {
       if (!memberId) return;
-      let updatedHeardList: string[] | null = null;
+      if (currentHeardSetRef.current.has(dropId)) return;
+
+      const updatedHeardList = [...Array.from(currentHeardSetRef.current), dropId];
+      currentHeardSetRef.current = new Set(updatedHeardList);
 
       setHeardByMember((prev) => {
         const existing = prev[memberId] ?? [];
-        if (existing.includes(dropId)) return prev;
-        updatedHeardList = [...existing, dropId];
-        const nextMap = { ...prev, [memberId]: updatedHeardList };
+        const merged = existing.includes(dropId) ? existing : [...existing, dropId];
+        const nextMap = { ...prev, [memberId]: merged };
         saveHeardMap(nextMap);
         return nextMap;
       });
 
-      if (updatedHeardList && supabaseClient) {
-        const toSync = updatedHeardList;
-        setMembers((prev) =>
-          prev.map((m) => (m.id === memberId ? { ...m, heardDropIds: toSync } : m))
-        );
+      setMembers((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, heardDropIds: updatedHeardList } : m))
+      );
+
+      if (supabaseClient) {
         void updateMemberPreferences(supabaseClient, memberId, {
-          heard_drop_ids: toSync,
+          heard_drop_ids: updatedHeardList,
         }).catch(() => {});
       }
     },
@@ -1799,7 +1801,10 @@ export default function App() {
           onNextTrack={handleNextTrack}
           onStop={stopPlayback}
           onPlayDrop={handlePlaySingleDrop}
-          onOpenExternalSong={pausePlayback}
+          onOpenExternalSong={() => {
+            pausePlayback();
+            if (activeDrop) markDropHeard(activeDrop.id);
+          }}
         />
 
         <section aria-label="Radio drop feed" className="pt-1">
@@ -1930,7 +1935,10 @@ export default function App() {
                     activeReplyId={activeReplyId}
                     isHeard={currentHeardSet.has(drop.id)}
                     onPlayDrop={handlePlaySingleDrop}
-                    onOpenExternalSong={pausePlayback}
+                    onOpenExternalSong={() => {
+                      pausePlayback();
+                      markDropHeard(drop.id);
+                    }}
                     onVoteVault={handleVoteVault}
                     onDeleteDrop={handleDeleteDrop}
                     onToggleReaction={handleToggleReaction}
@@ -1998,7 +2006,10 @@ export default function App() {
                               activeReplyId={activeReplyId}
                               isHeard={currentHeardSet.has(drop.id)}
                               onPlayDrop={handlePlaySingleDrop}
-                              onOpenExternalSong={pausePlayback}
+                              onOpenExternalSong={() => {
+                                pausePlayback();
+                                markDropHeard(drop.id);
+                              }}
                               onVoteVault={handleVoteVault}
                               onDeleteDrop={handleDeleteDrop}
                               onToggleReaction={handleToggleReaction}
@@ -2027,7 +2038,10 @@ export default function App() {
                               onExpandDrop={(id) =>
                                 setExpandedRowIds((prev) => new Set(prev).add(id))
                               }
-                              onOpenExternalSong={pausePlayback}
+                              onOpenExternalSong={() => {
+                                pausePlayback();
+                                markDropHeard(drop.id);
+                              }}
                             />
                           )
                         )}

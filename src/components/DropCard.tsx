@@ -34,7 +34,7 @@ import {
   type ReactionLabel,
 } from '../types/radio';
 import { downloadAudioFile } from '../utils/downloadAudio';
-import { buildUniversalSongLink, getDirectAudioSource, getInlineEmbed } from '../utils/links';
+import { buildUniversalSongLink, getExternalSongLabel, getInlineEmbed } from '../utils/links';
 import { formatRelativeTime } from '../utils/queue';
 import { detectSupportedRecorderMimeType, formatCountdown } from '../utils/recorder';
 
@@ -141,10 +141,7 @@ export function DropCard({
   }, []);
 
   const dj = getMemberById(members, drop.djMemberId);
-  const directAudioSource = getDirectAudioSource(drop.sourceUrl);
-  const externalSongLabel = directAudioSource
-    ? directAudioSource.openLabel
-    : `Open in ${musicApp.shortName}`;
+  const externalSongLabel = getExternalSongLabel(drop, musicApp.shortName);
   const universalSongUrl = buildUniversalSongLink(drop, musicApp.id);
   const inlineEmbed = getInlineEmbed(drop, musicApp.id);
   const pickedForNames = formatPickedForNames(members, drop.taggedMemberIds);
@@ -474,7 +471,16 @@ export function DropCard({
           <div className="flex items-stretch gap-2">
             <button
               type="button"
-              onClick={() => onPlayDrop(drop)}
+              onClick={() => {
+                if (!drop.voiceIntroUrl && !drop.previewUrl && inlineEmbed) {
+                  setIsEmbedOpen((open) => {
+                    if (!open) onOpenExternalSong();
+                    return !open;
+                  });
+                  return;
+                }
+                onPlayDrop(drop);
+              }}
               aria-label={
                 isPlayingThisDrop
                   ? `Pause ${drop.title}`
@@ -815,7 +821,7 @@ export function DropCard({
                     <iframe
                       src={inlineEmbed.src}
                       title={inlineEmbed.title}
-                      height={inlineEmbed.height ?? 125}
+                      height={inlineEmbed.height ?? 360}
                       allow="autoplay; encrypted-media"
                       className="w-full border-0 bg-transparent"
                     />

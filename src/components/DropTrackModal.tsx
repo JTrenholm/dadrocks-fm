@@ -357,7 +357,7 @@ export function DropTrackModal({
 
     if (!/^https?:\/\//i.test(raw)) {
       setIsResolvingOwnTakeLink(false);
-      setOwnTakeLinkNotice('Paste a full https:// Smule link to attach it.');
+      setOwnTakeLinkNotice('Paste a full https:// Smule or YouTube link to attach it.');
       return;
     }
 
@@ -393,7 +393,7 @@ export function DropTrackModal({
           appleUrl: null,
           spotifyUrl: null,
           amazonUrl: null,
-          youtubeVideoId: null,
+          youtubeVideoId: resolved?.youtubeVideoId ?? null,
         });
         if (resolvedTitle) {
           setTitle(resolvedTitle);
@@ -401,8 +401,8 @@ export function DropTrackModal({
         setArtist((prev) => (prev.trim() ? prev : currentMember.name));
         setOwnTakeLinkNotice(
           resolvedTitle
-            ? 'Smule recording matched! Title & artwork pulled in.'
-            : 'Smule link attached - give your take a title below.'
+            ? 'Recording matched! Title & artwork pulled in.'
+            : 'Link attached - give your take a title below.'
         );
       });
     }, 350);
@@ -746,9 +746,10 @@ export function DropTrackModal({
       mode === 'share_song' &&
       Boolean(getDirectAudioSource(selectedTrack?.sourceUrl ?? (isUrlInput ? trimmedSearch : undefined)));
 
-    let matchedYtId =
-      isDirectSource || mode === 'own_take'
-        ? undefined
+    let matchedYtId = isDirectSource
+      ? undefined
+      : mode === 'own_take'
+        ? selectedTrack?.youtubeVideoId ?? undefined
         : selectedTrack?.youtubeVideoId ?? pastedLinkFallback?.youtubeVideoId ?? undefined;
     if (mode === 'share_song' && !isDirectSource && !matchedYtId && ytPromiseRef.current) {
       const bgId = await Promise.race([
@@ -976,7 +977,7 @@ export function DropTrackModal({
 
               <div>
                 <label htmlFor="own-take-smule-link" className="block text-xs font-semibold text-[var(--text-secondary)]">
-                  Or paste a Smule link (optional)
+                  Or paste a Smule or YouTube link (optional)
                 </label>
                 <div className="mt-1.5 flex items-stretch gap-2">
                   <div className="relative flex-1">
@@ -992,7 +993,7 @@ export function DropTrackModal({
                       type="url"
                       value={ownTakeLinkInput}
                       onChange={(e) => setOwnTakeLinkInput(e.target.value)}
-                      placeholder="https://www.smule.com/recording/..."
+                      placeholder="Paste a Smule or YouTube link..."
                       className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-border)] focus:outline-none"
                     />
                   </div>

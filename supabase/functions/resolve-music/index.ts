@@ -249,7 +249,7 @@ async function queryItunesSongs(params: Record<string, string>): Promise<ItunesT
       media: 'music',
       entity: 'song',
       country: 'US',
-      limit: '25',
+      limit: '100',
       ...params,
     });
     const res = await fetchWithTimeout(
@@ -309,7 +309,7 @@ async function findBestItunesMatch(
   const combinedTerm = `${cleanTitle} ${cleanArtist}`.trim();
   if (!combinedTerm) return null;
 
-  const combinedCandidates = await queryItunesSongs({ term: combinedTerm, limit: '25' });
+  const combinedCandidates = await queryItunesSongs({ term: combinedTerm, limit: '100' });
   let best = pickBestItunesCandidate(combinedCandidates, cleanTitle, cleanArtist);
 
   if (cleanArtist && (!best || !best.item.previewUrl)) {
@@ -317,7 +317,7 @@ async function findBestItunesMatch(
     const artistCandidates = await queryItunesSongs({
       term: primaryArtist || cleanArtist,
       attribute: 'artistTerm',
-      limit: '25',
+      limit: '100',
     });
     const artistBest = pickBestItunesCandidate(artistCandidates, cleanTitle, cleanArtist);
     if (
@@ -347,23 +347,87 @@ function mapItunesToTrack(item: ItunesTrackItem): ResolvedMusicTrack {
   };
 }
 
+function scoreQuerySearchItem(item: ItunesTrackItem, queryTokens: string[]): number {
+  const titleTokens = tokenize(item.trackName ?? '');
+  const artistTokens = tokenize(item.artistName ?? '');
+  if (titleTokens.length === 0 || artistTokens.length === 0) return -1000;
+
+  const titleSet = new Set(titleTokens);
+  const artistSet = new Set(artistTokens);
+
+  let matchedTotal = 0;
+  let matchedTitle = 0;
+  let matchedArtist = 0;
+
+  for (const qt of queryTokens) {
+    const inTitle = titleSet.has(qt) || titleTokens.some((t) => t.startsWith(qt));
+    const inArtist = artistSet.has(qt) || artistTokens.some((t) => t.startsWith(qt));
+    if (inTitle || inArtist) matchedTotal++;
+    if (inTitle) matchedTitle++;
+    if (inArtist) matchedArtist++;
+  }
+
+  let score = Math.round((matchedTotal / Math.max(1, queryTokens.length)) * 100);
+  if (matchedTotal === queryTokens.length) score += 45;
+  if (matchedTitle > 0 && matchedArtist > 0) score += 35;
+  if (titleTokens.every((t) => queryTokens.includes(t))) score += 30;
+  if (artistTokens.every((t) => queryTokens.includes(t))) score += 25;
+
+  const lowerTitle = (item.trackName ?? '').toLowerCase();
+  const lowerArtist = (item.artistName ?? '').toLowerCase();
+  const queryJoined = queryTokens.join(' ');
+  for (const word of ['karaoke', 'tribute', 'lullaby', '8-bit', 'ringtone', 'made famous']) {
+    if ((lowerTitle.includes(word) || lowerArtist.includes(word)) && !queryJoined.includes(word)) {
+      score -= 80;
+    }
+  }
+  if (item.previewUrl) score += 10;
+  return score;
+}
+
 async function handleQuerySearch(query: string): Promise<ResolvedMusicTrack[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const items = await queryItunesSongs({ term: trimmed, limit: '25' });
-  const deduped = new Map<string, ItunesTrackItem>();
+  const queryTokens = tokenize(trimmed);
+  const allItems: ItunesTrackItem[] = await queryItunesSongs({ term: trimmed, limit: '100' });
 
-  for (const item of items) {
-    if (!item.trackName || !item.artistName) continue;
-    const key = `${normalizeForMatch(item.trackName)}::${normalizeForMatch(item.artistName)}`;
-    const existing = deduped.get(key);
-    if (!existing || (!existing.previewUrl && item.previewUrl)) {
-      deduped.set(key, item);
+  const hasExactAllTokenMatch = (items: ItunesTrackItem[]) =>
+    items.some((item) => scoreQuerySearchItem(item, queryTokens) >= 160);
+
+  if (queryTokens.length >= 2 && !hasExactAllTokenMatch(allItems)) {
+    const extraPromises: Array<Promise<ItunesTrackItem[]>> = [];
+    const lastTwo = queryTokens.slice(-2).join(' ');
+    extraPromises.push(queryItunesSongs({ term: lastTwo, attribute: 'artistTerm', limit: '100' }));
+
+    if (queryTokens.length >= 3) {
+      const lastThree = queryTokens.slice(-3).join(' ');
+      extraPromises.push(queryItunesSongs({ term: lastThree, attribute: 'artistTerm', limit: '100' }));
+      const firstTwo = queryTokens.slice(0, 2).join(' ');
+      extraPromises.push(queryItunesSongs({ term: firstTwo, attribute: 'artistTerm', limit: '100' }));
+    }
+
+    const extraBatches = await Promise.all(extraPromises);
+    for (const batch of extraBatches) {
+      allItems.push(...batch);
     }
   }
 
-  return Array.from(deduped.values()).slice(0, 10).map(mapItunesToTrack);
+  const deduped = new Map<string, { item: ItunesTrackItem; score: number }>();
+  for (const item of allItems) {
+    if (!item.trackName || !item.artistName) continue;
+    const key = `${normalizeForMatch(item.trackName)}::${normalizeForMatch(item.artistName)}`;
+    const score = scoreQuerySearchItem(item, queryTokens);
+    const existing = deduped.get(key);
+    if (!existing || score > existing.score || (score === existing.score && !existing.item.previewUrl && item.previewUrl)) {
+      deduped.set(key, { item, score });
+    }
+  }
+
+  return Array.from(deduped.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map((entry) => mapItunesToTrack(entry.item));
 }
 
 async function lookupOdesli(url: string): Promise<OdesliResult | null> {

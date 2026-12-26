@@ -3,6 +3,8 @@ import type { InlineEmbed, MusicAppId, RadioDrop } from '../types/radio';
 export interface SongLinkInput {
   title: string;
   artist: string;
+  isOriginal?: boolean;
+  previewUrl?: string;
   sourceUrl?: string;
   amazonUrl?: string;
   appleUrl?: string;
@@ -23,6 +25,28 @@ function getHostname(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function isYouTubeWatchUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  const host = getHostname(url);
+  return (
+    host === 'youtube.com' ||
+    host === 'www.youtube.com' ||
+    host === 'm.youtube.com' ||
+    host === 'youtu.be'
+  );
+}
+
+/**
+ * True when the DJ shared a YouTube link that has no match on Spotify/Apple/Amazon/iTunes
+ * (e.g. a personal cover or unlisted performance) OR posted a YouTube link as "My Own Take".
+ * Keeps official studio songs shared via YouTube routing to each listener's music app.
+ */
+export function isYouTubeOnlyDrop(drop: SongLinkInput): boolean {
+  if (!drop.sourceUrl || !isYouTubeWatchUrl(drop.sourceUrl)) return false;
+  if (drop.isOriginal) return true;
+  return !drop.spotifyUrl && !drop.appleUrl && !drop.amazonUrl && !drop.previewUrl;
 }
 
 export function getDirectAudioSource(url: string | undefined): DirectAudioSourceInfo | null {
@@ -65,6 +89,13 @@ export function getDirectAudioListenLabel(url: string | undefined): string | nul
   return getDirectAudioSource(url)?.listenLabel ?? null;
 }
 
+export function getExternalSongLabel(drop: SongLinkInput, musicAppShortName: string): string {
+  const direct = getDirectAudioSource(drop.sourceUrl);
+  if (direct) return direct.openLabel;
+  if (isYouTubeOnlyDrop(drop)) return 'Open on YouTube';
+  return `Open in ${musicAppShortName}`;
+}
+
 export function doesSourceUrlMatchApp(sourceUrl: string | undefined, app: MusicAppId): boolean {
   if (!sourceUrl) return false;
   const host = getHostname(sourceUrl);
@@ -82,28 +113,12 @@ export function doesSourceUrlMatchApp(sourceUrl: string | undefined, app: MusicA
     case 'tidal':
       return host === 'tidal.com' || host === 'listen.tidal.com' || host.endsWith('.tidal.com');
     case 'youtube':
-      return (
-        host === 'youtube.com' ||
-        host === 'www.youtube.com' ||
-        host === 'm.youtube.com' ||
-        host === 'youtu.be'
-      );
+      return isYouTubeWatchUrl(sourceUrl);
   }
 }
 
-/**
- * Pure Universal App Link Builder:
- * - If sourceUrl is a direct custom-audio/cover link (Smule, SoundCloud, Bandcamp), return sourceUrl directly.
- * - If sourceUrl already matches the user's app domain, return sourceUrl.
- * - Amazon Music -> amazonUrl if present, else Amazon Music search URL
- * - Apple Music -> appleUrl if present, else Apple Music search URL
- * - Spotify -> spotifyUrl if present, else Spotify search URL
- * - YouTube Music -> YouTube Music search URL
- * - Tidal -> Tidal search URL
- * - YouTube -> watch URL if youtubeVideoId exists, else YouTube search URL
- */
 export function buildUniversalSongLink(drop: SongLinkInput, musicApp: MusicAppId): string {
-  if (drop.sourceUrl && getDirectAudioSource(drop.sourceUrl)) {
+  if (drop.sourceUrl && (getDirectAudioSource(drop.sourceUrl) || isYouTubeOnlyDrop(drop))) {
     return drop.sourceUrl;
   }
 
@@ -131,17 +146,11 @@ export function buildUniversalSongLink(drop: SongLinkInput, musicApp: MusicAppId
   }
 }
 
-/**
- * Resolves the collapsible inline embed for "Play full song here".
- * - Smule recording URL -> Smule official box player iframe
- * - Apple Music chosen + appleUrl exists -> Apple Music embed iframe
- * - Else if youtubeVideoId exists -> clean YouTube embed iframe (?rel=0)
- */
 export function getInlineEmbed(drop: RadioDrop, musicApp: MusicAppId): InlineEmbed | null {
   if (drop.sourceUrl && isSmuleUrl(drop.sourceUrl)) {
     try {
       const parsed = new URL(drop.sourceUrl);
-      if (/^\/(recording|sing-recording)\//i.test(parsed.pathname)) {
+      if (/^\/(?:[a-z]{2}\/)?(recording|sing-recording|p|c)\//i.test(parsed.pathname)) {
         const cleanSmuleUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
         const embedSrc = cleanSmuleUrl.endsWith('/frame/box')
           ? cleanSmuleUrl
@@ -150,7 +159,7 @@ export function getInlineEmbed(drop: RadioDrop, musicApp: MusicAppId): InlineEmb
           kind: 'smule',
           src: embedSrc,
           title: `${drop.title} by ${drop.artist} on Smule`,
-          height: 125,
+          height: 360,
         };
       }
     } catch {
