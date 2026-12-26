@@ -277,6 +277,14 @@ export default function App() {
 
   const isDev = isDevAccount && devModeEnabled;
 
+  const isHostAccount = useMemo(() => {
+    if (!memberId) return false;
+    const matched = getMemberById(members, memberId);
+    return Boolean(matched?.isHost || memberId.toLowerCase() === 'dad');
+  }, [memberId, members]);
+
+  const hasUnlimitedDrops = isDev || isHostAccount;
+
   const toggleDevMode = useCallback(() => {
     setDevModeEnabled((prev) => {
       const next = !prev;
@@ -1657,7 +1665,7 @@ export default function App() {
     if (!supabaseClient) {
       throw new Error('Station connection is not ready.');
     }
-    if (!isDev && dropsUsedToday >= DAILY_DROP_LIMIT) {
+    if (!hasUnlimitedDrops && dropsUsedToday >= DAILY_DROP_LIMIT) {
       throw new Error(
         `Daily limit reached (${DAILY_DROP_LIMIT} drops per 24h). Delete a recent drop to swap one out.`
       );
@@ -2556,6 +2564,7 @@ export default function App() {
         dropsUsedToday={dropsUsedToday}
         dailyDropLimit={DAILY_DROP_LIMIT}
         isDev={isDev}
+        hasUnlimitedDrops={hasUnlimitedDrops}
         nextDropResetLabel={nextDropResetLabel}
         initialSharedUrl={incomingSharedUrl}
         onConsumeSharedUrl={() => setIncomingSharedUrl(null)}
